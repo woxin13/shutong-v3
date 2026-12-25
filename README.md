@@ -32,7 +32,7 @@ powershell -File scripts\package.ps1
 - `cargo +stable-x86_64-pc-windows-gnu build --release`；默认 msvc 缺链接器不可用。
 - `PATH` 需前置 `C:\Users\ASUS\.cargo\bin` 与 `D:\qt\Tools\mingw1310_64\bin`。
 - `.cargo/config.toml` 指定 `linker = D:\qt\Tools\mingw1310_64\bin\gcc.exe`。
-- 运行要求：系统已安装 **Microsoft Edge WebView2 Runtime**（Win11 自带；本机 159.0.4402.55）。GNU 构建产物 `WebView2Loader.dll` 必须与 exe 同目录。
+- 运行要求：系统已安装 **Microsoft Edge WebView2 Runtime**（Win11 自带）。GNU 构建产物 `WebView2Loader.dll` 必须与 exe 同目录。
 - 版本锁定：`Cargo.lock` 入库（`calamine 0.26` 需 `zip = "=2.2.2"`，否则 zip 2.6 的泛型变更会导致编译失败——已锁定）。
 
 ---
