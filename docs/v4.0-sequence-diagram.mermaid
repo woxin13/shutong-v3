@@ -1,0 +1,142 @@
+sequenceDiagram
+    autonumber
+    actor U as 用户(独立绘图窗口)
+    participant D as draw.js (DrawBoard)
+    participant CSV as CsvParser
+    participant R as render.js (chartToCanvas)
+    participant A as api.js (call)
+    participant C as Tauri cmd (cmd.rs)
+    participant E as ChartEngine (chart.rs)
+    participant M as mathx.rs
+    participant FS as .sdraw 文件
+
+    %% ============ 场景1：数据通道 - 主窗口结果/列 ============
+    rect rgb(235,245,255)
+    Note over U,E: 场景1 C1 数据通道：复用共享 AppState（U1-U4）
+    U->>D: 打开「数据」面板
+    D->>A: call('chart_source_meta', {})
+    A->>C: invoke
+    C->>E: 读 g.result / g.datasets
+    E-->>C: {hasResult, resultVariables, columns, defaultVariable}
+    C-->>A: ChartSourceMeta
+    A-->>D: meta
+    D-->>U: 渲染三来源下拉，默认选中 defaultVariable
+    U->>D: 选「仿真结果变量」+ 变量X
+    D->>A: call('chart_data', {req:{kind,source:'result',variable:X}})
+    A->>C: invoke
+    C->>E: chart_data(inner, req)
+    E->>E: sample_of(inner, X) → outputs/samples
+    E-->>C: ChartData{series, meta}
+    C-->>A: ChartData
+    A-->>D: data
+    end
+
+    %% ============ 场景2：CSV 导入 ============
+    rect rgb(240,255,240)
+    Note over U,E: 场景2 C1 CSV 前端解析（U5-U7）
+    U->>D: 点「导入 CSV」，选文件
+    D->>CSV: parseNumbers(text, colIdx)
+    CSV->>CSV: 逐行解析，非法行跳过；n>100000 截断
+    CSV-->>D: values[] + 跳过条数
+    D-->>U: 显示 n= 与首5值预览
+    D->>A: call('chart_data', {req:{kind,values}})
+    A->>C: invoke
+    C->>E: chart_data(inner, req)
+    E->>E: fetch_samples 优先取 req.values
+    E-->>C: ChartData
+    C-->>A: ChartData
+    A-->>D: data
+    end
+
+    %% ============ 场景3：统计辅助 ============
+    rect rgb(255,250,235)
+    Note over U,M: 场景3 C3 统计辅助（U16-U21）
+    U->>D: 勾选「均值线/中位数线」
+    D->>A: call('chart_data', {req:{...,refs:[{kind:'mean'},{kind:'median'}]}})
+    A->>C: invoke
+    C->>E: chart_data(inner, req)
+    E->>M: mean / std_dev / quantile_sorted
+    M-->>E: 统计量
+    E->>E: inject_stats(meta, values) + refs_for(refs)
+    E-->>C: ChartData{meta.stats, refs}
+    C-->>A: ChartData
+    A-->>D: data
+    D-->>U: 统计面板显示 n/mean/median/sd/q1/q3/min/max
+    end
+
+    %% ============ 场景4：插入 chart 对象（单源渲染） ============
+    rect rgb(245,240,255)
+    Note over U,R: 场景4 C2+C4 插入图表对象，单源渲染不变式（U8-U15,U22）
+    U->>D: 点「直方图」类型
+    D->>A: call('chart_data', {req:{kind:'histogram',...}})
+    A->>C: invoke
+    C->>E: chart_data
+    E-->>C: ChartData
+    C-->>A: data
+    A-->>D: data
+    D->>R: chartToCanvas(data, opt, {width,height})
+    R->>R: drawChart(canvasCtx,...) → 返回离屏 canvas
+    R-->>D: offscreenCanvas
+    D->>D: cache.set(key=w|h|rev, canvas)；thumb=toDataURL(png)
+    D->>D: shapes.push({type:'chart',x,y,w,h,chart,data,opts,thumb,rev})
+    D->>D: commitHistory(before) → redraw()
+    end
+
+    %% ============ 场景5：对象编辑 ============
+    rect rgb(255,240,240)
+    Note over U,D: 场景5 C4 选中/移动/缩放/撤销（U22-U28）
+    U->>D: 单击图表 → 拖拽移动/拉缩放手柄
+    D->>D: hitShape/boxOf 命中；改 x/y 或 w/h
+    Note right of D: 缩放只改 w/h，data/rev 不变<br/>按新尺寸重取缓存并重绘
+    D->>R: chartToCanvas(data, opt, {width:w,height:h})
+    R-->>D: canvas
+    D->>D: redraw()（drawScene→drawShape→drawImage）
+    U->>D: Ctrl+Z
+    D->>D: restoreSnapshot → 位置/尺寸复原，data 一致
+    end
+
+    %% ============ 场景6：刷新与序列化 ============
+    rect rgb(235,255,250)
+    Note over U,FS: 场景6 C5 刷新与 .sdraw 自包含回读（U29-U33）
+    U->>D: 改类型 histogram→box / 点「刷新数据」
+    D->>A: call('chart_data', {req:newSpec})
+    A->>C: invoke
+    C-->>A: newData
+    A-->>D: newData
+    D->>D: chart.kind/data 更新，rev++；x/y/w/h/layerId 不变
+    D->>D: commitHistory(before)
+    U->>D: 保存工程
+    D->>FS: save_draw_project({content:projectJson()})
+    Note right of D: projectJson version=2<br/>chart 对象完整内嵌 chart/opts/data/thumb/rev
+    U->>D: 关闭后重开工程（主窗口无结果）
+    D->>FS: open_draw_project
+    FS-->>D: content
+    D->>D: shapes=d.shapes；chart 对象按 data 重绘，thumb 缺失亦不影响
+    end
+
+    %% ============ 场景7：导出单源 ============
+    rect rgb(250,245,235)
+    Note over U,FS: 场景7 C6 四格式导出统一单源（U34-U36）
+    U->>D: 导出 PNG/JPEG/SVG/PDF
+    D->>D: renderOffscreen → drawScene(forExport) → chart 分支
+    D->>R: chartToCanvas(data, opt, cfg) → canvas
+    R-->>D: canvas
+    alt PNG/JPEG
+        D->>D: canvas.toDataURL → 拼入 offscreen → 导出
+    else SVG
+        D->>D: canvas.toDataURL → <image href="data:image/png;base64,...">
+    else PDF
+        D->>D: renderOffscreen → toDataURL(jpeg) → export_pdf_report(pages)
+    end
+    D->>A: call(save_chart_export / export_pdf_report, 原入参不变)
+    A->>C: invoke
+    C-->>A: ExportOut/SavedPath
+    A-->>D: result
+    D-->>U: flash 导出路径
+    end
+
+    %% ============ 场景8：V3.9 回读兼容 ============
+    rect rgb(240,240,240)
+    Note over D: 场景8 U33 V3.9 读 V4.0 工程安全跳过 chart
+    Note right of D: validShape() 对未知 type return true<br/>drawShape/buildSvg 为 if/else-if 无 else<br/>未知 chart 静默跳过，不抛异常<br/>（CDP 真机断言保留，异常再补最小默认分支）
+    end

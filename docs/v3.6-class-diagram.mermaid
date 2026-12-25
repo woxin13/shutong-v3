@@ -1,0 +1,293 @@
+%% V3.6.0 incremental class diagram (F1 recent / F2 pdf / F3 studio window / F4 editor)
+classDiagram
+    %% ---------- F1 ----------
+    class RecentProject {
+      +String path
+      +String name
+      +String opened_at
+      +bool exists
+    }
+    class RecentStore {
+      <<module recent.rs>>
+      +usize MAX_RECENT = 10
+      +load(dir) Vec~RecentItem~
+      +list(dir) Vec~RecentProject~
+      +record(dir, path) bool
+      +remove(dir, path) Vec~RecentProject~
+      +clear(dir) Vec~RecentProject~
+    }
+    class Prefs {
+      <<module prefs.rs>>
+      +prefs_dir() PathBuf
+      +atomic_write(path, data) void
+      +load_settings(dir) Settings
+      +save_settings(dir, s) void
+    }
+    RecentStore --> Prefs : atomic_write
+    RecentStore --> RecentProject : derives
+
+    %% ---------- F2 ----------
+    class PdfPageImage {
+      +Vec~u8~ jpeg
+      +u32 width
+      +u32 height
+    }
+    class PdfWriter {
+      <<module pdf.rs>>
+      +jpeg_size(bytes) Option~(u32,u32)~
+      +write_pdf(path, title, version, images) AppResult~u64~
+    }
+    class Export {
+      <<module export.rs>>
+      +default_name(kind, what) String
+      +sanitize_name(base) String
+      +ensure_dir(dir) AppResult~PathBuf~
+      +write_bytes(dir, base, ext, data) SavedPath
+      +export_results(fmt, dir, base, view, samples, sens) ExportOut
+    }
+    class ExportOut {
+      +Vec~String~ files
+      +u64 bytes
+      +u64 elapsed_ms
+    }
+    PdfWriter --> PdfPageImage
+    Export --> ExportOut
+
+    %% ---------- F4 backend ----------
+    class EditorFreeze {
+      +usize rows
+      +usize cols
+    }
+    class CfRule {
+      +u32 id
+      +String kind
+      +usize[4] range
+      +String op
+      +Option~f64~ v1
+      +Option~f64~ v2
+      +String color
+      +Vec~String~ colors
+    }
+    class CellStyle {
+      +bool bold
+      +bool italic
+      +String align
+      +String color
+      +String bg
+      +String numfmt
+    }
+    class Snapshot {
+      +Vec~String~ cols
+      +usize rows
+      +cells
+      +marks
+      +raws
+      +styles
+      +merges
+      +usize n_edits
+      +EditorFreeze freeze
+      +Vec~CfRule~ cf_rules
+    }
+    class SheetModel {
+      +Vec~String~ cols
+      +usize rows
+      +cells
+      +marks
+      +raws
+      +styles
+      +merges
+      +Vec~Hist~ undo
+      +Vec~Hist~ redo
+      +usize n_edits
+      +String source
+      +EditorFreeze freeze
+      +Vec~CfRule~ cf_rules
+      +from_result(rows, cols) SheetModel
+      +meta(col_w, row_h) EditorMeta
+      +page(offset, limit) EditorPage
+      +set(r,c,text) EditorPatch
+      +set_range(r0,c0,block) EditorPatch
+      +set_range_shift(r0,c0,block,src) EditorPatch
+      +clear_range(..) EditorPatch
+      +fill(..) EditorPatch
+      +style_range(..) EditorPatch
+      +merge_range(..) EditorPatch
+      +insert_rows/delete_rows/insert_cols/delete_cols(..) EditorPatch
+      +sort_range(..) EditorPatch
+      +find_all(..) Vec~[usize;2]~
+      +replace_all(..) EditorPatch
+      +undo() EditorPatch
+      +redo() EditorPatch
+      +recalculate() void
+      +to_result_rows() Vec~ResultRowView~
+      +set_freeze(rows, cols) EditorPatch
+      +cf_add(kind, range, op, v1, v2, color, colors) AppResult~EditorPatch~
+      +cf_clear(r0,c0,r1,c1) AppResult~EditorPatch~
+      +format_painter(src, dst) AppResult~EditorPatch~
+      +patch_ok(selection, cleared) EditorPatch
+      +patch_err(selection, message, pos) EditorPatch
+      +snapshot() Snapshot
+      +restore(s) void
+      +finish(before, selection, cleared) EditorPatch
+    }
+    class Hist {
+      +Snapshot before
+      +Snapshot after
+    }
+    class FormulaTools {
+      <<module sheet.rs>>
+      +shift_formula_text(text, dr, dc) String
+      +shift_ref_token(tok, dr, dc) Option~String~
+      +col_letters(c) String
+      +parse_ref(s) Option~(usize,usize)~
+      +parse_formula(src) Result~SExpr,SErr~
+    }
+    class EditorMeta {
+      +cols
+      +row_count
+      +col_w
+      +row_h
+      +n_edits
+      +dirty
+      +source
+      +undo_depth
+      +redo_depth
+      +EditorFreeze freeze
+      +Vec~CfRule~ cf_rules
+    }
+    class EditorPage {
+      +offset
+      +total
+      +rows
+      +cols
+      +merges
+      +EditorFreeze freeze
+      +Vec~CfRule~ cf_rules
+    }
+    class EditorPatch {
+      +ok
+      +error
+      +changed
+      +n_edits
+      +undo_depth
+      +redo_depth
+      +selection
+      +cleared
+      +EditorFreeze freeze
+      +Vec~CfRule~ cf_rules
+      +usize cf_removed
+    }
+    SheetModel --> Snapshot : snapshot/restore
+    SheetModel --> Hist : undo/redo
+    Hist --> Snapshot
+    SheetModel --> EditorFreeze
+    SheetModel --> CfRule
+    SheetModel --> CellStyle
+    SheetModel ..> FormulaTools : shift/set_range_shift/fill
+    SheetModel --> EditorMeta : meta()
+    SheetModel --> EditorPage : page()
+    SheetModel --> EditorPatch : every mutating op
+
+    %% ---------- F3 ----------
+    class StudioWindowInfo {
+      +bool created
+      +String label
+      +String title
+    }
+    class CmdLayer {
+      <<module cmd.rs>>
+      +recent_projects() Vec~RecentProject~
+      +recent_remove(path) Vec~RecentProject~
+      +recent_clear() Vec~RecentProject~
+      +export_pdf_report(dir, base_name, title, pages) ExportOut
+      +open_studio_window(app) StudioWindowInfo
+      +editor_freeze(rows, cols) EditorPatch
+      +editor_cf_add(kind, r0,c0,r1,c1, op, v1, v2, color, colors) EditorPatch
+      +editor_cf_clear(r0,c0,r1,c1) EditorPatch
+      +editor_format_painter(src, dst) EditorPatch
+      +editor_set_range(row, col, block, src_row, src_col) EditorPatch
+    }
+    LocalDir {
+      <<prefs/recent>>
+    }
+    CmdLayer --> RecentStore : recent_*
+    CmdLayer --> PdfWriter : export_pdf_report
+    CmdLayer --> Export : ensure_dir/default_name
+    CmdLayer --> SheetModel : editor_*
+    CmdLayer --> StudioWindowInfo : open_studio_window
+
+    %% ---------- frontend (JS) ----------
+    class RecentUI {
+      <<ui/js/recent.js>>
+      +refreshRecent()
+      +recentRows(items, opts)
+      +openRecentPopover(anchor)
+      +openRecentProject(path)
+      +removeRecent(path)
+      +clearRecent()
+      +shortPath(p, max)
+      +baseName(p)
+    }
+    class ReportModel {
+      +String version
+      +String title
+      +String project
+      +String dataset
+      +String date
+      +params
+      +rows
+      +charts
+      +algo
+      +counts
+      +int pageCount
+    }
+    class ReportModule {
+      <<ui/js/report/report.js>>
+      +PAGE_W = 1240
+      +PAGE_H = 1754
+      +MARGIN = 106
+      +ROWS_PER_PAGE = 64
+      +CHARTS_PER_PAGE = 2
+      +pickReportCharts(state)
+      +buildReportModel(state) ReportModel
+      +renderReportPages(model) Promise~pages~
+    }
+    class ChartRender {
+      <<ui/js/charts/render.js>>
+      +drawChart(p, W, H, data, opt, prog, hover)
+      +chartToCanvas(data, opt, cfg) HTMLCanvasElement
+      +ChartView.exportCanvas(cfg) HTMLCanvasElement
+    }
+    class CfModule {
+      <<ui/js/editor/cf.js>>
+      +CF_COLORS
+      +numOfDisplay(txt) f64|nil
+      +computeCf(rules, rows) Map
+      +hexToRgb(hex)
+      +lerpHex(a, b, t)
+      +rgbaOf(hex, alpha)
+    }
+    class EditorUI {
+      <<ui/js/editor/editor.js>>
+      +openEditor() Promise
+      +reload()
+      +paintHead()
+      +paintWindow()
+      +paintSelection()
+      +rowNode(row) HTMLElement
+      +startEdit(r, c)
+      +onMouseUp()
+      +doCopy(cut)
+      +doPaste()
+      +patchCall(cmd, args)
+      +callPatch(cmd, args)
+      +togglePainter()
+      +exitPainter()
+      +openFreezeMenu(anchor)
+      +openCfMenu(anchor)
+    }
+    ReportModule --> ReportModel : builds
+    ReportModule --> ChartRender : chartToCanvas
+    EditorUI --> CfModule : computeCf -> cfView
+    RecentUI --> Store : patch({recent})
+    ReportModule --> Store : reads state

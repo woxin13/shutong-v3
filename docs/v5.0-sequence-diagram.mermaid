@@ -1,0 +1,72 @@
+sequenceDiagram
+    autonumber
+    actor U as 用户
+    participant FE as FilterEngine (draw.js)
+    participant DM as DockerManager (draw.js)
+    participant PM as PageManager (draw.js)
+    participant EX as MultiPageExport (draw.js)
+    participant DB as DrawState / snapshot
+    participant T as Tauri backend
+
+    %% ============ 场景1：M1 真对象滤镜链 ============
+    rect rgb(235,245,255)
+    Note over U,FE: 场景1 M1 7 类滤镜 + 多滤镜链（U1-U10）
+    U->>FE: effects 泊坞窗添加 blur(6) + brightness(1.2) + saturate(1.3)
+    FE->>FE: isFilterSupported() 检测 'filter' in ctx
+    FE->>DB: before = snapshot(); sh.filterChain = items; commitHistory(before)
+    FE->>FE: filteredShapeImageFor(sh)（key 含 w|h|rev|pad|supersample|filterKey|objId）
+    FE->>FE: 离屏 canvas 一次 ctx.filter 渲染 → PNG dataURL（pad 扩边）
+    FE-->>DB: dataURL → Canvas drawImage / buildSvg <image href> / renderOffscreen
+    Note right of FE: SVG/PNG/JPEG/PDF 全消费同一 dataURL，零双写分叉
+    end
+
+    %% ============ 场景2：M2 浮动泊坞窗 ============
+    rect rgb(240,255,240)
+    Note over U,DM: 场景2 M2 页签拖出成浮动面板（U11-U20）
+    U->>DM: 按住「图层」页签向外拖 >12px
+    DM->>DM: detachTab('layers', x, y) → 创建 .v50-float-docker
+    DM->>DM: 原停靠页签移入浮动壳；zSeq++ 置顶
+    U->>DM: 拖动浮动标题栏 / 最小化 / 点「停靠回右侧」
+    alt 停靠回右侧
+        DM->>DM: dockFloater(id,'right') → 页签回到 .draw-dockers
+    else 最小化
+        DM->>DM: minimizeFloater(id) → 仅留标题条
+    end
+    Note right of DM: 默认 10 页签停靠态不变；浮动位置会话态不写盘
+    end
+
+    %% ============ 场景3：M3 多页文档 ============
+    rect rgb(255,250,235)
+    Note over U,PM: 场景3 M3 多页增删复制重排（U21-U30）
+    U->>PM: 点击 pageBar「新增页面」
+    PM->>DB: before = snapshot(); pages.push(newPage); activePage = pages.length-1
+    PM->>PM: syncTopLevelMirror() 同步 shapes/layers/userGuides = pages[activePage]
+    PM->>PM: commitHistory(before) → 清空 chartCanvasCache → redraw()
+    U->>PM: 复制/删除/重排页面
+    PM->>DB: 每步一步撤销；各页独立 shapes/layers/userGuides
+    U->>PM: 保存工程
+    PM->>T: call('save_draw_project', {content:projectJson()})
+    Note right of PM: version:3 + pages[] + activePage + 顶层 shapes 镜像<br/>V4.x 旧程序读顶层 shapes 不崩
+    end
+
+    %% ============ 场景4：M3 多页导出 ============
+    rect rgb(245,240,255)
+    Note over U,T: 场景4 M3 多页 PDF / 当前页或全部页导出（U25-U30）
+    U->>EX: 导出 PDF（全部页）
+    loop 每页（≤30）
+        EX->>EX: renderPageDataUrl(i,'jpeg',scale) → 经 FilterEngine 单源
+    end
+    EX->>T: call('export_pdf_report', {pages:[dataUrl0,dataUrl1,...]})
+    T-->>EX: ExportOut{files,bytes,elapsed_ms}
+    Note right of T: 后端零改动；入参与返回结构不变
+    U->>EX: 导出 PNG/JPEG/SVG（当前页或全部页）
+    EX->>T: call('save_chart_export', ...) 逐页导出
+    end
+
+    %% ============ 场景5：兼容 ============
+    rect rgb(240,240,240)
+    Note over U,PM: 场景5 U28-U30 兼容与回归
+    U->>PM: V4.x 读 V5.0 v3 工程 / V5.0 读 v2 工程
+    Note right of PM: v3 顶层 shapes 镜像保证 V4.x openProject 不报错<br/>v2 读为单页 pages[0]
+    U->>T: qa_v44 14/14 核心交互 + qa_v50 U1-U30
+    end

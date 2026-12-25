@@ -1,0 +1,90 @@
+sequenceDiagram
+    autonumber
+    actor U as 用户
+    participant SG as StyleGallery (gridui.js)
+    participant PO as PasteOptions (gridui.js)
+    participant CFM as CfManager (gridui.js)
+    participant ED as editor.js / raw_editor.js
+    participant EG as EffectGallery (draw.js)
+    participant SL as SymbolLibrary (draw.js)
+    participant DB as DrawState
+    participant T as Tauri backend
+    participant SM as SheetModel (sheet.rs)
+
+    %% ============ 场景1：X1 单元格样式库 ============
+    rect rgb(235,245,255)
+    Note over U,SM: 场景1 X1 单元格样式库（U1-U5）
+    U->>ED: 开始→样式→「单元格样式」
+    ED->>SG: openStyleGallery(anchor, ctx)
+    SG->>SG: filterPresets(ctx.mode)（raw 过滤 numfmt）
+    SG-->>U: 10 预设网格预览
+    U->>SG: 点「标题」
+    SG->>T: call('editor_style'/'raw_style', {r0,c0,r1,c1,patch})
+    T->>SM: style_range(6 键白名单)
+    SM-->>T: EditorPatch
+    T-->>ED: EditorPatch → 一步撤销
+    end
+
+    %% ============ 场景2：X2 粘贴选项 ============
+    rect rgb(240,255,240)
+    Note over U,SM: 场景2 X2 粘贴选项浮动按钮（U6-U10）
+    U->>ED: Ctrl+V 粘贴 A1:B2 → C1
+    ED->>ED: clip 扩展记录 styles 快照；调 set_range
+    ED-->>U: 目标区右下角显示粘贴浮层
+    U->>PO: 选「仅格式」/「仅值」/「仅公式」/「保留源格式」
+    alt 仅格式
+        PO->>T: call('editor_style'/'raw_style', styles 子集)
+    else 仅值/仅公式/保留源格式
+        PO->>T: call('editor_set_range'/'raw_set_range', mode 对应 block)
+    end
+    T->>SM: set / style_range
+    SM-->>T: EditorPatch
+    T-->>ED: EditorPatch → 一步撤销；关闭浮层
+    end
+
+    %% ============ 场景3：X3 CF 单条管理与 raw 对等 ============
+    rect rgb(255,250,235)
+    Note over U,SM: 场景3 X3 CF 按 id 删除/优先级 + raw CF 对等（U11-U18）
+    U->>ED: 管理规则…（两抽屉均可）
+    ED->>CFM: openCfManager(anchor, ctx)
+    CFM-->>U: 规则列表（优先级序号 + 删除/上移/下移）
+    U->>CFM: 点「删除此规则」/「上移」/「下移」
+    CFM->>T: call('editor_cf_remove'/'editor_cf_move', {id,dir})
+    T->>SM: cf_remove_by_id / cf_move → snapshot()+finish()
+    SM-->>T: EditorPatch{cf_rules, cf_removed}
+    T-->>ED: EditorPatch → applyPatchResult + 一步撤销
+    U->>CFM: raw 抽屉新建/按区域清除
+    CFM->>T: call('raw_cf_add'/'raw_cf_clear', ...)
+    T->>SM: g.raw_edit.cf_add / cf_clear
+    SM-->>T: EditorPatch
+    T-->>ED: EditorPatch → 一步撤销
+    end
+
+    %% ============ 场景4：D1 效果预设库 ============
+    rect rgb(245,240,255)
+    Note over U,DB: 场景4 D1 效果预设库（U19-U26）
+    U->>EG: effects 泊坞窗点「径向光晕」
+    EG->>DB: before = snapshot()
+    EG->>DB: 写 opacity/gradient(type,stops,fx,fy)/shadow
+    EG->>DB: commitHistory(before) → redraw()
+    Note right of DB: 复用 gradientStops/radialGradientGeom/shadowOf 单源<br/>零新 .sdraw 字段，Canvas/SVG 同构
+    U->>EG: 「重置效果」
+    EG->>DB: 三者恢复默认，几何/填充/图层不变，一步撤销
+    end
+
+    %% ============ 场景5：D2 符号库 ============
+    rect rgb(235,255,250)
+    Note over U,DB: 场景5 D2 符号库（object 页签，U27-U32）
+    U->>SL: object 泊坞窗展开「符号库」→ 点箭头预设
+    SL->>DB: before = snapshot()
+    SL->>DB: shapes.push(既有类型 shape)
+    SL->>DB: commitHistory(before) → redraw() + updatePanels()
+    Note right of DB: DOCKER_TABS 仍为 10，零新 shape type<br/>零新 .sdraw 字段
+    end
+
+    %% ============ 场景6：回归 ============
+    rect rgb(240,240,240)
+    Note over U,T: 场景6 U33-U36 兼容与回归
+    U->>T: qa_v42 20/20 + qa_v41 25/25 + qa_v40 24/24 + qa_v39 76/76
+    T-->>U: 全绿；DOCKER_TABS===10、ribbonTabs===7、零新 crate
+    end

@@ -1,0 +1,134 @@
+{
+  "format": "shutong-project",
+  "version": 2,
+  "app": "数统 v1.4",
+  "saved_at": "",
+  "data": {
+    "path": "__DATA__",
+    "file_name": "compat.csv",
+    "size": 12345,
+    "mtime": 1734600000.0,
+    "dataset": "compat"
+  },
+  "columns": {
+    "售价": {
+      "type_override": null,
+      "enabled": true,
+      "is_output": false,
+      "dist": null
+    },
+    "成本": {
+      "type_override": null,
+      "enabled": true,
+      "is_output": false,
+      "dist": {
+        "dist": "norm",
+        "params": [
+          60.0,
+          8.0
+        ]
+      }
+    },
+    "销量": {
+      "type_override": null,
+      "enabled": true,
+      "is_output": false,
+      "dist": null
+    },
+    "交付周期天": {
+      "type_override": null,
+      "enabled": false,
+      "is_output": false,
+      "dist": null
+    },
+    "达标": {
+      "type_override": "bool",
+      "enabled": true,
+      "is_output": false,
+      "dist": null
+    },
+    "日期": {
+      "type_override": null,
+      "enabled": true,
+      "is_output": false,
+      "dist": null
+    }
+  },
+  "mode": "formula",
+  "formula": {
+    "expr": "(price - cost) * qty - fee",
+    "vars": {
+      "price": {
+        "column": "售价"
+      },
+      "cost": {
+        "column": "成本"
+      },
+      "qty": {
+        "dist": "norm",
+        "params": [
+          30.0,
+          5.0
+        ]
+      },
+      "fee": {
+        "dist": "pert",
+        "params": [
+          10.0,
+          20.0,
+          40.0
+        ]
+      }
+    }
+  },
+  "algorithm": {
+    "name": "",
+    "params": {}
+  },
+  "custom_metrics": [],
+  "sampling": {
+    "n_trials": 3333,
+    "seed": 77
+  },
+  "metrics": [
+    "count",
+    "mean",
+    "std",
+    "var_risk",
+    "cvar_risk"
+  ],
+  "percentiles": [
+    5.0,
+    50.0,
+    95.0
+  ],
+  "risk": {
+    "threshold_enabled": true,
+    "threshold": 2000.0,
+    "direction": "lt",
+    "confidence": 99.0
+  },
+  "convergence": {
+    "target_rel_pct": 0.5
+  },
+  "ui": {
+    "show_histogram": false
+  },
+  "result_sheet": {
+    "version": 1,
+    "cols": [
+      "变量",
+      "指标",
+      "数值",
+      "调整后",
+      "备注"
+    ],
+    "edits": [
+      {
+        "r": 2,
+        "c": 4,
+        "raw": "=C2*2"
+      }
+    ]
+  }
+}

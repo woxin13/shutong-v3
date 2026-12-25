@@ -1,0 +1,160 @@
+classDiagram
+    %% ============ CorelDRAW 画布手柄与渐变（ui/js/draw/draw.js） ============
+    class TransformHandle {
+        +String id
+        +Number x
+        +Number y
+        +String kind
+    }
+
+    class PointerAction {
+        +String type
+        +Object sh
+        +Object center
+        +Number startAngle
+        +Object origTransform
+        +String before
+        +bool moved
+    }
+
+    class GradientSpec {
+        +String type
+        +String from
+        +String to
+        +Number angle
+        +Vec~Object~ stops
+        +Vec~Number~ center
+    }
+
+    class Shape {
+        +String type
+        +Number x
+        +Number y
+        +Number w
+        +Number h
+        +Number rotate
+        +Number skewX
+        +Number skewY
+        +GradientSpec gradient
+        +Object shadow
+    }
+
+    class DrawOverlay {
+        +boxHandles(b) Vec~TransformHandle~
+        +getHandles(sh) Vec~TransformHandle~
+        +findHandle(p) String
+        +drawOverlay(c, opts) void
+        +drawV42TransformHandles(c, sh) void
+    }
+
+    class PointerController {
+        +startPointerAction(e, p) void
+        +onPointerMove(e) void
+        +endPointer(e) void
+        +snapAngle45(deg, alt) Number
+        +snapToUserGuides(delta) Number
+    }
+
+    class GradientEngine {
+        +gradientEndpoints(sh) Object
+        +gradientStops(sh) Vec~Object~
+        +radialGradientGeom(sh) Object
+        +drawShape(c, sh) void
+        +buildSvg(grid, transparent) String
+        +svgDefId(prefix, index, token) String
+    }
+
+    class StylePanel {
+        +setEffect(kind, patch) void
+        +syncEffectInputs(sh) void
+        +addStop() void
+        +removeStop(idx) void
+        +setStopColor(idx, color) void
+        +setStopOffset(idx, offset) void
+    }
+
+    %% ============ Excel 共享层（ui/js/editor/gridui.js） ============
+    class FindAllPanel {
+        +openFindAllPanel(anchorEl, ctx) void
+        +renderFindResults(results, visibleRows) void
+        +gotoResult(idx) void
+        +closeFindAll() void
+    }
+
+    class CfManager {
+        +openCfManager(anchorEl, ctx) void
+        +renderCfRules(cfRules) void
+        +gotoCfRange(range) void
+        +clearCfRange(range) void
+        +addCfRule(kind, range, opts) void
+    }
+
+    class PrintPreview {
+        +openPrintPreview(ctx) void
+        +buildPrintPages(rowsData, cols, cfg) Vec~Object~
+        +setPageOrientation(mode) void
+        +setScale(pct) void
+        +print() void
+    }
+
+    class FreezeMenu {
+        +openFreezeQuickMenu(anchorEl, ctx) void
+    }
+
+    class GridCtx {
+        +String mode
+        +String cmdPrefix
+        +Function patchCall
+        +Function getRowsData
+        +Function getSel
+        +Function getFilterState
+        +Function onGoto
+        +Function onApplied
+    }
+
+    class EditorDrawer {
+        +openEditor() void
+        +findAllPanel HTMLElement
+        +cfRules Vec~Object~
+    }
+
+    class RawDrawer {
+        +openRawEditor() void
+        +findAllPanel HTMLElement
+    }
+
+    %% ============ 后端只读复用 ============
+    class BackendCommands {
+        +editor_find(query, match_case) Vec~Array~
+        +raw_find(query, match_case) Vec~Array~
+        +editor_cf_add(kind, r0, c0, r1, c1, ...) EditorPatch
+        +editor_cf_clear(r0, c0, r1, c1) EditorPatch
+        +editor_freeze(rows, cols) EditorPatch
+        +raw_freeze(rows, cols) EditorPatch
+    }
+
+    %% ============ 关系 ============
+    Shape "1" --> "0..1" GradientSpec : gradient
+    DrawOverlay --> TransformHandle : 生成与绘制
+    DrawOverlay --> Shape : 读 rotate/skew
+    PointerController --> PointerAction : 状态机
+    PointerController --> Shape : 写 rotate/skewX/skewY
+    PointerController --> DrawOverlay : findHandle
+    GradientEngine --> GradientSpec : 单源公式
+    GradientEngine --> Shape : 渲染
+    StylePanel --> GradientSpec : 编辑 stops
+
+    FindAllPanel --> GridCtx : 读数据与过滤
+    CfManager --> GridCtx : 读 cfRules
+    PrintPreview --> GridCtx : 读网格
+    FreezeMenu --> GridCtx : 命令注入
+    EditorDrawer --> FindAllPanel
+    EditorDrawer --> CfManager
+    EditorDrawer --> PrintPreview
+    EditorDrawer --> FreezeMenu
+    RawDrawer --> FindAllPanel
+    RawDrawer --> PrintPreview
+    RawDrawer --> FreezeMenu
+    FindAllPanel ..> BackendCommands : find
+    CfManager ..> BackendCommands : cf_add/cf_clear
+    FreezeMenu ..> BackendCommands : freeze

@@ -1,0 +1,160 @@
+classDiagram
+    %% ============ CorelDRAW 侧（ui/js/draw/draw.js + draw.html） ============
+    class DrawLayout {
+        +HTMLElement drawTop
+        +HTMLElement drawMenubar
+        +HTMLElement drawPropertybar
+        +HTMLElement drawMain
+        +HTMLElement drawToolbox
+        +HTMLElement drawStage
+        +HTMLElement drawDockers
+        +HTMLElement drawPalette
+        +HTMLElement drawStatus
+    }
+
+    class DrawState {
+        -Vec~Object~ shapes
+        -Vec~Object~ selection
+        -Array userGuides
+        -bool showRulers
+        -String activeDocker
+        -String tool
+        -Object copiedStyle
+        -Vec~String~ undoStack
+        -Vec~String~ redoStack
+        -Array guides
+    }
+
+    class DockerController {
+        +switchDocker(tab) void
+        +toggleDockerCollapse() void
+        +buildMenu() void
+        +closeMenu() void
+        +buildPalette() void
+        +applyPaletteColor(color, button) void
+        +syncToolboxForeground() void
+    }
+
+    class RulerGuides {
+        +paintRulers(zoom, pan) void
+        +dragNewGuide(axis, pos) void
+        +dragExistingGuide(idx, pos) void
+        +deleteGuide(idx) void
+        +clearGuides() void
+        +snapToUserGuides(delta) Number
+    }
+
+    class EyedropperBrush {
+        +pickColor(x, y, shift) String
+        +copyStyle(shape) Object
+        +applyStyle(targets) void
+        +cancelBrush() void
+    }
+
+    class DrawSnapshot {
+        +Vec~Object~ shapes
+        +Vec~Object~ layers
+        +String activeLayer
+        +Number nextGroup
+        +Vec~Object~ userGuides
+        +bool showRulers
+    }
+
+    %% ============ Excel 侧共享层（ui/js/editor/gridui.js） ============
+    class RibbonSpec {
+        +String tabId
+        +String labelKey
+        +Vec~RibbonGroup~ groups
+    }
+
+    class RibbonGroup {
+        +String labelKey
+        +Vec~RibbonControl~ controls
+    }
+
+    class RibbonControl {
+        +String id
+        +String act
+        +String labelKey
+        +String cmd
+        +bool rawOnly
+        +bool editorOnly
+    }
+
+    class RibbonBuilder {
+        +RIBBON_TABS Vec~RibbonSpec~
+        +buildRibbon(ctx) HTMLElement
+        +switchRibbonTab(tabId) void
+        +filterControls(mode) Vec~RibbonControl~
+    }
+
+    class GridStatus {
+        +selectionSummary(rowsData, sel, filterState) Object
+        +buildStatusBar(ctx) HTMLElement
+        +setZoom(pct) void
+        +buildSheetTabBar(ctx) HTMLElement
+    }
+
+    class FillPanel {
+        +openFillMenu(anchorEl, ctx) void
+        +generateSeries(opts) Vec~String~
+        +previewSeries(opts) Vec~String~
+        +validateSeries(opts) String
+    }
+
+    class EditorCtx {
+        +String mode
+        +String cmdPrefix
+        +Function patchCall
+        +Function getRowsData
+        +Function getSel
+        +Function getFilterState
+        +Function onApplied
+    }
+
+    class EditorDrawer {
+        +openEditor() void
+        +fmtbar HTMLElement
+        +statEl HTMLElement
+        +paintSelection() void
+    }
+
+    class RawDrawer {
+        +openRawEditor() void
+        +fmtbar HTMLElement
+        +statEl HTMLElement
+        +paintWindow() void
+    }
+
+    %% ============ 后端只读复用 ============
+    class BackendCommands {
+        +editor_set_range(row, col, block, as_text) EditorPatch
+        +raw_set_range(row, col, block, as_text) EditorPatch
+        +draw_save_project(path, content) DrawProject
+        +draw_open_project(path) DrawProject
+    }
+
+    %% ============ 关系 ============
+    DrawLayout "1" --> "1" DrawState : 渲染
+    DrawLayout "1" --> "1" DockerController : 交互
+    DockerController --> DrawState : 改 activeDocker
+    DockerController --> RulerGuides : 查看菜单开关
+    DockerController --> EyedropperBrush : 工具箱选择
+    DrawState "1" --> "1" DrawSnapshot : snapshot 序列化
+    RulerGuides --> DrawState : 读写 userGuides
+    EyedropperBrush --> DrawState : 读写 copiedStyle
+
+    RibbonBuilder "1" --> "*" RibbonSpec : RIBBON_TABS
+    RibbonSpec "1" --> "*" RibbonGroup : groups
+    RibbonGroup "1" --> "*" RibbonControl : controls
+    RibbonBuilder --> EditorCtx : 读 mode
+    GridStatus --> EditorCtx : 读模式与数据
+    FillPanel --> EditorCtx : 写命令
+    EditorDrawer --> RibbonBuilder : 构建
+    EditorDrawer --> GridStatus : 状态栏
+    EditorDrawer --> FillPanel : 开始→编辑
+    RawDrawer --> RibbonBuilder : 构建
+    RawDrawer --> GridStatus : 状态栏
+    RawDrawer --> FillPanel : 开始→编辑
+    GridStatus ..> BackendCommands : 无写入
+    FillPanel ..> BackendCommands : set_range 写入

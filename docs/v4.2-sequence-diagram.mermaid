@@ -1,0 +1,99 @@
+sequenceDiagram
+    autonumber
+    actor U as 用户
+    participant DO as drawOverlay / findHandle
+    participant PC as PointerController (draw.js)
+    participant GE as GradientEngine (draw.js)
+    participant SP as StylePanel (效果泊坞窗)
+    participant DB as DrawState / snapshot
+    participant FAP as FindAllPanel (gridui.js)
+    participant CFM as CfManager (gridui.js)
+    participant PP as PrintPreview (gridui.js)
+    participant ED as editor.js / raw_editor.js
+    participant T as Tauri backend
+
+    %% ============ 场景1：V1 旋转/倾斜手柄 ============
+    rect rgb(235,245,255)
+    Note over U,DB: 场景1 V1 画布内旋转/倾斜手柄（U1-U6）
+    U->>DO: 选中矩形
+    DO->>DO: drawOverlay 画 8 缩放手柄 + rotate/skewH/skewV
+    U->>PC: 拖动旋转手柄
+    PC->>DO: findHandle(p) 优先命中 'rotate'
+    PC->>DB: before = snapshot()
+    PC->>PC: snapAngle45(atan2 角差, Alt)
+    PC->>DB: sh.rotate = clamp(deg,-360,360)
+    PC->>DB: commitHistory(before) → redraw() + updatePanels()
+    Note right of DB: boxOf/hitShape 仍为未变换几何<br/>V3.8 D2 边界不变
+    U->>PC: 拖动水平/垂直倾斜手柄
+    PC->>DB: sh.skewX / skewY = clamp(...,-45,45)，一步撤销
+    end
+
+    %% ============ 场景2：V2 径向渐变 + 多停靠点 ============
+    rect rgb(240,255,240)
+    Note over U,DB: 场景2 V2 径向渐变与多色停靠点（U7-U13）
+    U->>SP: 效果泊坞窗切换「类型：径向」+ 添加第 3 停靠点
+    SP->>SP: gradientStops() 由 from/to 推导或增删 stops（2-8）
+    SP->>DB: before = snapshot(); setEffect('gradient', {type,stops,fx,fy})
+    SP->>DB: commitHistory(before); redraw()
+    U->>GE: 导出 PNG / SVG
+    GE->>GE: gradientStops(sh) + radialGradientGeom(sh)
+    alt Canvas
+        GE->>GE: createRadialGradient + N addColorStop → drawImage
+    else SVG
+        GE->>GE: svgDefId('rg',index,token) + <radialGradient> + N <stop>
+    end
+    Note right of GE: Canvas 与 SVG 单源同构；旧工程无 type/stops 按线性两色渲染
+    end
+
+    %% ============ 场景3：V4 查找全部结果列表 ============
+    rect rgb(255,250,235)
+    Note over U,T: 场景3 V4 查找全部（U17-U22）
+    U->>ED: 查找条输入「甲」→ 点「列出全部」
+    ED->>FAP: openFindAllPanel(anchor, ctx)
+    FAP->>T: call('editor_find' / 'raw_find', {query, match_case})
+    T-->>FAP: Vec<[r,c]>（1-based 全量坐标）
+    FAP->>FAP: 按 visibleRowNumbers() 过滤隐藏行
+    FAP-->>U: 显示「命中 X / 可见 Y」+ 逐条「行,列 · 显示值」
+    U->>FAP: 点击结果项
+    FAP->>ED: onGoto(r,c) → 选中并滚动进可视区
+    end
+
+    %% ============ 场景4：V5 CF 规则管理 ============
+    rect rgb(245,240,255)
+    Note over U,T: 场景4 V5 条件格式规则管理（U23-U28）
+    U->>ED: 开始→样式→条件格式→「管理规则…」
+    ED->>CFM: openCfManager(anchor, ctx)
+    CFM->>CFM: 读 editor_page().cf_rules 列出全部规则
+    U->>CFM: 点规则行 / 新建规则 / 清除所选区域规则
+    alt 点规则行
+        CFM->>ED: gotoCfRange(rule.range) 选中最小外接矩形
+    else 新建规则
+        CFM->>T: call('editor_cf_add', {...})
+        T-->>ED: EditorPatch（cf_rules 回显）
+    else 清除区域
+        CFM->>T: call('editor_cf_clear', {r0,c0,r1,c1})
+        T-->>ED: EditorPatch（cf_removed 条数）
+    end
+    ED->>ED: applyPatchResult() + rebuildCfView() + 一步撤销
+    end
+
+    %% ============ 场景5：V6 打印预览与冻结入口 ============
+    rect rgb(235,255,250)
+    Note over U,T: 场景5 V6 打印预览 + 冻结快捷入口（U29-U33）
+    U->>ED: 页面布局→「打印预览」
+    ED->>PP: openPrintPreview(ctx)
+    PP->>PP: buildPrintPages(rowsData, cols, cfg) → A4 纵横/缩放/页边距
+    PP-->>U: 模态只读预览（页码 + 表名页眉）
+    U->>PP: 点「打印」
+    PP->>PP: window.print()（@media print 隐藏非网格）
+    U->>ED: 视图/开始→单元格→「冻结窗格」快捷入口
+    ED->>T: call('editor_freeze' / 'raw_freeze', {rows, cols})
+    T-->>ED: EditorPatch（freeze 回显）
+    end
+
+    %% ============ 场景6：回归 ============
+    rect rgb(240,240,240)
+    Note over U,T: 场景6 U34-U36 兼容与回归
+    U->>T: qa_v41.mjs 25/25 + qa_v40.mjs 24/24 + qa_v39.mjs 76/76
+    T-->>U: 全绿；.sdraw v2、.stproj schema、导出契约不变；0 console error
+    end

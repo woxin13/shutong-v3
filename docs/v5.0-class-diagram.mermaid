@@ -1,0 +1,119 @@
+classDiagram
+    %% ============ .sdraw v3 数据模型 ============
+    class SdrawV3 {
+        +String format
+        +Number version
+        +Number activePage
+        +Vec~Page~ pages
+        +Vec~Object~ shapes
+        +Vec~Object~ layers
+        +Vec~Object~ userGuides
+        +bool showRulers
+    }
+
+    class Page {
+        +String name
+        +Number width
+        +Number height
+        +Vec~Object~ shapes
+        +Vec~Object~ layers
+        +Vec~Object~ userGuides
+        +String background
+    }
+
+    class FilterChain {
+        +Vec~FilterItem~ items
+        +String css() String
+        +String cacheKey() String
+    }
+
+    class FilterItem {
+        +String kind
+        +Number value
+    }
+
+    class Shape {
+        +String type
+        +Number x
+        +Number y
+        +Number w
+        +Number h
+        +FilterChain filterChain
+        +Number rotate
+        +Number skewX
+        +Number skewY
+        +bool flipX
+        +bool flipY
+    }
+
+    %% ============ M1 真对象滤镜 ============
+    class FilterEngine {
+        -Map filterCanvasCache
+        +filteredShapeImageFor(sh) Object
+        +filterCss(chain) String
+        +filterKey(sh) String
+        +isFilterSupported() bool
+    }
+
+    %% ============ M2 浮动泊坞窗 ============
+    class DockerManager {
+        -Vec~Object~ floaters
+        -Number zSeq
+        +switchDocker(tab) void
+        +detachTab(tab, x, y) void
+        +dockFloater(id, side) void
+        +minimizeFloater(id) void
+        +closeFloater(id) void
+        +bringToFront(id) void
+    }
+
+    class FloatDocker {
+        +String id
+        +String tab
+        +Number x
+        +Number y
+        +Number z
+        +bool minimized
+        +HTMLElement el
+    }
+
+    %% ============ M3 多页文档与导出 ============
+    class PageManager {
+        -Vec~Page~ pages
+        -Number activePage
+        +addPage() void
+        +duplicatePage(idx) void
+        +deletePage(idx) void
+        +reorderPage(from, to) void
+        +selectPage(idx) void
+        +syncTopLevelMirror() void
+        +projectJson() String
+        +openProject(content) void
+    }
+
+    class MultiPageExport {
+        +renderPageDataUrl(idx, ext, scale) String
+        +exportPdfAllPages() void
+        +exportCurrentOrAll(ext, scope) void
+    }
+
+    %% ============ 后端只读复用 ============
+    class BackendCommands {
+        +export_pdf_report(pages) ExportOut
+        +save_chart_export(ext, payload) SavedPath
+        +save_draw_project(content) DrawProject
+        +open_draw_project() DrawProject
+    }
+
+    %% ============ 关系 ============
+    SdrawV3 "1" --> "*" Page : pages
+    SdrawV3 ..> Page : shapes 顶层镜像 = pages[activePage]
+    Page "1" --> "*" Shape : shapes
+    Shape "0..1" --> "1" FilterChain : filterChain
+    FilterChain "1" --> "*" FilterItem : items
+    FilterEngine --> FilterChain : 单源 dataURL
+    DockerManager "1" --> "*" FloatDocker : floaters
+    PageManager "1" --> "*" Page : pages
+    PageManager --> BackendCommands : save/open
+    MultiPageExport --> BackendCommands : export_pdf_report(pages)
+    MultiPageExport --> FilterEngine : 单源渲染

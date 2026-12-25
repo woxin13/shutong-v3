@@ -1,0 +1,76 @@
+sequenceDiagram
+    autonumber
+    actor U as 用户
+    participant BE as BooleanEngine (boolean.js)
+    participant PS as PathSampler + TextOnPathEngine
+    participant OC as offscreenCache (draw.js)
+    participant SC as SheetCommands (cmd.rs)
+    participant WB as WorkbookModel (state.rs)
+    participant FE as FormulaEval (sheet.rs)
+    participant PE as PivotEngine (前端)
+    participant ED as editor.js / raw_editor.js
+
+    %% ============ 场景1：M4 布尔运算 ============
+    rect rgb(235,245,255)
+    Note over U,BE: 场景1 M4 布尔运算（U31-U40）
+    U->>BE: 选中 2 对象 → 点「合并/相交/相减/修剪」
+    BE->>BE: shapeToPolygon(a/b) + normalizeCCW()
+    BE->>BE: detectDegenerate(a,b)
+    alt 退化（共线/自交/零面积）
+        BE-->>U: toast「图形存在退化边界，无法布尔运算」，原对象零改动
+    else 正常
+        BE->>BE: greinerHormann(a,b,op) → Polygon
+        BE->>BE: polygonToPath(poly, 上层样式) → type:'path'(nodes+points)
+        BE-->>U: 原 2 对象消失、新增 1 path，一步撤销
+    end
+    end
+
+    %% ============ 场景2：M5 文本沿路径 ============
+    rect rgb(240,255,240)
+    Note over U,OC: 场景2 M5 文本沿路径（U41-U50）
+    U->>PS: 选开放 path →「文本沿路径」输入文本/方向/偏移/侧别
+    PS->>PS: samplePath(0.5px) + cumulativeArc → 逐字 (x,y,θ)
+    PS->>OC: textOnPathImageFor(sh)（复用 filteredShapeImageFor 模板）
+    OC->>OC: 离屏 canvas 逐字 rotate+fillText → PNG dataURL
+    OC-->>PS: {url,pad,css}（缓存 key 含 w|h|rev|textPathKey|objId）
+    PS-->>U: Canvas drawImage / SVG <image href> / 四导出共享
+    end
+
+    %% ============ 场景3：M6 工作簿壳层 ============
+    rect rgb(255,250,235)
+    Note over U,WB: 场景3 M6 多工作表壳层（U51-U55）
+    U->>SC: sheet_add / sheet_rename / sheet_remove / sheet_switch
+    SC->>WB: 操作 sheets/names/active；edit 重绑 sheets[active]
+    WB-->>ED: WorkbookView（names/active/sheet）
+    ED->>ED: 递增 menuRid/loadSeq 使在途 patch 过期；切表 undo 按表隔离
+    Note right of WB: 117 单表命令零改动；.stproj 可选 workbook 键
+    end
+
+    %% ============ 场景4：M6 跨表引用与循环防护 ============
+    rect rgb(245,240,255)
+    Note over U,FE: 场景4 M6 跨表引用（U54-U55）
+    U->>ED: 输入 =Sheet2!A1 或 =Sheet2!A1:A3
+    ED->>FE: parse_formula 扩展 SheetName!Token
+    FE->>FE: eval_ast / cell_value 以 visiting(sheet,r,c) 三元组防循环
+    alt 循环引用
+        FE-->>ED: CellErr::Circ
+    else 正常
+        FE-->>ED: V 求值结果 → 双向追踪跨表跳转高亮
+    end
+    end
+
+    %% ============ 场景5：M6 透视表 ============
+    rect rgb(235,255,250)
+    Note over U,PE: 场景5 M6 数据透视表（U56-U59）
+    U->>PE: 插入→数据透视表：配置行/列/值/筛选 + 聚合
+    PE->>PE: buildPivot(rows, cols, spec) → 只读透视行数组
+    PE-->>U: .eg-cell.is-pivot 渲染；源变更显示「已过时」→ 刷新
+    Note right of PE: 纯前端视图态，配置与结果均不写 .stproj
+    end
+
+    %% ============ 场景6：回归 ============
+    rect rgb(240,240,240)
+    Note over U,SC: 场景6 U60 回归
+    U->>SC: qa_v50 + qa_v44 + cargo test + V1.4 兼容读
+    Note right of SC: 38 类图表/双向追踪/CF 对等/全量表格编辑零回归；零新 crate
+    end

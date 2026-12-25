@@ -1,0 +1,108 @@
+sequenceDiagram
+    autonumber
+    actor U as 用户
+    participant DH as draw.html / draw.css
+    participant DC as DockerController (draw.js)
+    participant RG as RulerGuides (draw.js)
+    participant EB as EyedropperBrush (draw.js)
+    participant DB as DrawState / snapshot
+    participant RIB as RibbonBuilder (gridui.js)
+    participant ED as editor.js / raw_editor.js
+    participant GS as GridStatus (gridui.js)
+    participant FP as FillPanel (gridui.js)
+    participant T as Tauri backend
+
+    %% ============ 场景1：CorelDRAW 泊坞窗与调色板 ============
+    rect rgb(235,245,255)
+    Note over U,DB: 场景1 R1/R2 CorelDRAW 布局与交互（U1-U11）
+    U->>DH: 打开独立绘图窗口
+    DH->>DC: 初始化 .draw-toolbox / .draw-dockers / .draw-palette
+    DC->>DB: activeDocker = 'object'
+    DC->>DH: 仅显示「对象」页内容，其余页 hidden
+    U->>DC: 点击「图表」泊坞窗页签
+    DC->>DB: switchDocker('chart')
+    DC->>DH: toggle hidden，__draw.activeDocker 同步
+    U->>DC: 点底部调色板色块（左键填充 / 右键轮廓）
+    DC->>DB: before = snapshot(); applyStyle(fill/stroke)
+    DC->>DB: commitHistory(before); redraw()
+    U->>DC: 菜单栏「文件→保存」
+    DC->>T: call('save_draw_project', {content:projectJson()})
+    Note right of DB: projectJson version=2<br/>追加 userGuides/showRulers 可选键
+    end
+
+    %% ============ 场景2：标尺与用户参考线 ============
+    rect rgb(240,255,240)
+    Note over U,DB: 场景2 R4 标尺与 userGuides（U21-U25）
+    U->>RG: 从水平标尺拖入画布
+    RG->>DB: userGuides.push({axis:'x',pos})（不使用 guides）
+    RG->>DB: before = snapshot(); commitHistory(before)
+    U->>DB: 拖动矩形靠近参考线 4px
+    DB->>RG: snapToUserGuides(delta)
+    RG-->>DB: 吸附后 delta
+    U->>RG: 双击参考线 / 清除参考线
+    RG->>DB: 移除条目 + commitHistory
+    Note right of RG: userGuides 不进 PNG/SVG/JPEG/PDF 导出<br/>不参与 hitShape 命中测试
+    end
+
+    %% ============ 场景3：吸管与属性刷 ============
+    rect rgb(255,250,235)
+    Note over U,DB: 场景3 R5 吸管取色与属性刷（U26-U30）
+    U->>EB: 选「吸管」工具，点击画布像素
+    EB->>EB: getImageData(x,y) → RGB
+    EB->>DB: before = snapshot(); 写 style.fill / 选中对象填色
+    EB->>DB: commitHistory(before); redraw()
+    U->>EB: 选「属性刷」，点源对象
+    EB->>DB: copiedStyle = {fill,stroke,width,gradient,shadow,opacity,fontSize}
+    U->>EB: 点/框选目标对象
+    EB->>DB: before = snapshot(); 逐字段应用 copiedStyle
+    EB->>DB: commitHistory(before); redraw()
+    end
+
+    %% ============ 场景4：Excel Ribbon 构建与切换 ============
+    rect rgb(245,240,255)
+    Note over U,T: 场景4 R3 Excel 功能区复刻（U12-U20）
+    U->>ED: 打开结果编辑抽屉 / 原始数据抽屉
+    ED->>RIB: buildRibbon({mode:'editor'|'raw', cmdPrefix, patchCall, ...})
+    RIB->>RIB: filterControls(mode) 按 editorOnly/rawOnly 过滤
+    RIB-->>ED: QAT + 7 选项卡 + 当前 Ribbon 分组
+    Note right of RIB: 保留所有既有 id / data-act / data-*<br/>仅换父容器，不换命令回调
+    U->>RIB: 点击「数据」选项卡
+    RIB->>RIB: switchRibbonTab('data') → 切换真实分组内容
+    U->>ED: 点击「边框 / 验证 / 冻结 / 分列」
+    ED->>T: call('editor_border' / 'raw_border', ...)
+    T-->>ED: EditorPatch
+    ED->>ED: applyPatchResult() + paintWindow()
+    end
+
+    %% ============ 场景5：状态栏选区汇总 ============
+    rect rgb(235,255,250)
+    Note over U,GS: 场景5 R6 状态栏选区汇总（U31-U33）
+    U->>ED: 框选区域（含数值/文本/空白/隐藏行）
+    ED->>GS: selectionSummary(rowsData, sel, filterState)
+    GS->>GS: 仅遍历可见行数值格；统计 count/numCount/avg/sum/min/max
+    GS-->>ED: 汇总对象
+    ED-->>U: 状态栏显示；无数值显示「—」
+    Note right of GS: 纯前端只读，不改单元格、不产生撤销记录
+    end
+
+    %% ============ 场景6：序列填充面板 ============
+    rect rgb(250,245,235)
+    Note over U,T: 场景6 R6 序列填充面板（U34-U36）
+    U->>FP: Ribbon 开始→编辑→「序列」
+    FP-->>U: 弹窗（方向/类型/步长/终止值/预览前5项）
+    U->>FP: 输入等差 1,3 步长 2 至 9 → 确定
+    FP->>FP: validateSeries(opts)；generateSeries(opts) → ['5','7','9']
+    FP->>T: call('editor_set_range'/'raw_set_range', {row,col,block})
+    T-->>FP: EditorPatch（marks=1 手改常量）
+    FP->>ED: applyPatchResult() + commitHistory
+    Note right of FP: 非法输入提示且不写入、撤销栈不变<br/>一次 Ctrl+Z 整体回滚
+    end
+
+    %% ============ 场景7：回归与兼容 ============
+    rect rgb(240,240,240)
+    Note over U,T: 场景7 U37-U40 兼容与回归
+    U->>DH: V4.0 读 V4.1 工程 / V4.1 读 V4.0 工程
+    Note right of DH: .sdraw v2 可选键 userGuides/showRulers<br/>旧工程读为 []/true，不报错
+    U->>T: qa_v40.mjs 24/24 + qa_v39.mjs 76/76 + i18n_tests
+    T-->>U: 全绿，0 console error
+    end

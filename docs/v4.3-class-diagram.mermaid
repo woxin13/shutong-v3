@@ -1,0 +1,136 @@
+classDiagram
+    %% ============ Excel 共享 UI（ui/js/editor/gridui.js） ============
+    class CellStylePreset {
+        +String id
+        +String labelKey
+        +Object patch
+        +bool rawAllowed
+    }
+
+    class StyleGallery {
+        +CELL_STYLES Vec~CellStylePreset~
+        +openStyleGallery(anchorEl, ctx) void
+        +filterPresets(mode) Vec~CellStylePreset~
+    }
+
+    class PasteOptions {
+        +PasteSnapshot clip
+        +openPasteOptions(anchorEl, ctx) void
+        +applyPasteMode(mode) void
+    }
+
+    class PasteSnapshot {
+        +String tsv
+        +Number w
+        +Number h
+        +Number srcRow
+        +Number srcCol
+        +String mode
+        +Vec~Object~ styles
+    }
+
+    class CfManager {
+        +openCfManager(anchorEl, ctx) void
+        +renderCfRules(cfRules) void
+        +removeRule(id) void
+        +moveRule(id, dir) void
+    }
+
+    class GridCtx {
+        +String mode
+        +String cmdPrefix
+        +Function patchCall
+        +Function getSel
+        +Function getRowsData
+        +Function onGotoRange
+        +Function onRefresh
+    }
+
+    class EditorDrawer {
+        +openEditor() void
+        +clip PasteSnapshot
+        +cfRules Vec~Object~
+    }
+
+    class RawDrawer {
+        +openRawEditor() void
+        +clip PasteSnapshot
+    }
+
+    %% ============ CorelDRAW 侧（ui/js/draw/draw.js + draw.html） ============
+    class EffectPreset {
+        +String id
+        +String labelKey
+        +Number opacity
+        +Object gradient
+        +Object shadow
+    }
+
+    class EffectGallery {
+        +EFFECT_PRESETS Vec~EffectPreset~
+        +applyEffectPreset(preset) void
+        +resetEffect() void
+    }
+
+    class SymbolPreset {
+        +String id
+        +String labelKey
+        +String category
+        +String shapeType
+        +Object attrs
+    }
+
+    class SymbolLibrary {
+        +SYMBOL_PRESETS Vec~SymbolPreset~
+        +insertSymbol(preset, point) Object
+        +filterByCategory(cat) Vec~SymbolPreset~
+    }
+
+    class DrawState {
+        -Vec~Object~ shapes
+        -Vec~Object~ selection
+        -Object style
+        -Array DOCKER_TABS
+    }
+
+    %% ============ 后端薄命令 ============
+    class CfCommands {
+        +editor_cf_remove(state, id) EditorPatch
+        +editor_cf_move(state, id, dir) EditorPatch
+        +raw_cf_add(state, ...) EditorPatch
+        +raw_cf_clear(state, ...) EditorPatch
+    }
+
+    class SheetModel {
+        +Vec~Object~ cf_rules
+        +cf_remove_by_id(id) EditorPatch
+        +cf_move(id, dir) EditorPatch
+        +cf_add(kind, range, ...) EditorPatch
+        +cf_clear(r0, c0, r1, c1) EditorPatch
+        +style_range(r0, c0, r1, c1, patch) EditorPatch
+        +finish(before, sel, ...) EditorPatch
+    }
+
+    %% ============ 关系 ============
+    StyleGallery "1" --> "*" CellStylePreset
+    StyleGallery --> GridCtx
+    PasteOptions --> PasteSnapshot
+    PasteOptions --> GridCtx
+    CfManager --> GridCtx
+    EditorDrawer --> StyleGallery
+    EditorDrawer --> PasteOptions
+    EditorDrawer --> CfManager
+    RawDrawer --> StyleGallery
+    RawDrawer --> PasteOptions
+    RawDrawer --> CfManager
+    CfManager ..> CfCommands : invoke
+    CfCommands --> SheetModel : 薄封装
+    PasteOptions ..> SheetModel : set_range / style_range
+    StyleGallery ..> SheetModel : style_range
+
+    EffectGallery "1" --> "*" EffectPreset
+    SymbolLibrary "1" --> "*" SymbolPreset
+    DrawState --> EffectGallery
+    DrawState --> SymbolLibrary
+    EffectGallery --> DrawState : 写 opacity/gradient/shadow
+    SymbolLibrary --> DrawState : push 既有 shape

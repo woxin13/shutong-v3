@@ -1,0 +1,796 @@
+<!doctype html>
+<html lang="zh" data-theme="ink" data-lang="zh">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>数统 · 独立窗口做图</title>
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/reset.css">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/draw.css">
+</head>
+<body class="draw-body">
+  <div class="draw-app">
+    <header class="draw-top">
+      <div class="draw-top__title">
+        <span data-i18n="draw.title">独立窗口做图</span>
+        <span class="draw-top__tag" data-i18n="draw.header_tag"></span>
+        <span class="draw-top__sub" data-i18n="draw.subtitle"></span>
+      </div>
+      <span class="grow"></span>
+      <button class="dbtn" id="btn-open" type="button" data-i18n="draw.open"></button>
+      <button class="dbtn" id="btn-save" type="button" data-i18n="draw.save"></button>
+      <span class="draw-sep"></span>
+      <button class="dbtn dbtn--primary" id="btn-export-png" type="button" data-i18n="draw.export_png"></button>
+      <button class="dbtn" id="btn-export-svg" type="button" data-i18n="draw.export_svg"></button>
+      <button class="dbtn" id="btn-export-jpg" type="button" data-i18n="draw.export_jpg"></button>
+      <button class="dbtn" id="btn-export-pdf" type="button" data-i18n="draw.export_pdf"></button>
+    </header>
+    <nav class="draw-menubar" id="draw-menubar" aria-label="application menu">
+      <div class="v41-menu" data-menu="file"><button class="v41-menu-btn" type="button" data-i18n="draw.menu_file"></button><div class="v41-menu-popover" hidden></div></div>
+      <div class="v41-menu" data-menu="edit"><button class="v41-menu-btn" type="button" data-i18n="draw.menu_edit"></button><div class="v41-menu-popover" hidden></div></div>
+      <div class="v41-menu" data-menu="view"><button class="v41-menu-btn" type="button" data-i18n="draw.menu_view"></button><div class="v41-menu-popover" hidden></div></div>
+      <div class="v41-menu" data-menu="object"><button class="v41-menu-btn" type="button" data-i18n="draw.menu_object"></button><div class="v41-menu-popover" hidden></div></div>
+      <div class="v41-menu" data-menu="bitmap"><button class="v41-menu-btn" type="button" data-i18n="draw.menu_bitmap"></button><div class="v41-menu-popover" hidden></div></div>
+      <div class="v41-menu" data-menu="text"><button class="v41-menu-btn" type="button" data-i18n="draw.menu_text"></button><div class="v41-menu-popover" hidden></div></div>
+      <div class="v41-menu" data-menu="tools"><button class="v41-menu-btn" type="button" data-i18n="draw.menu_tools"></button><div class="v41-menu-popover" hidden></div></div>
+      <div class="v41-menu" data-menu="window"><button class="v41-menu-btn" type="button" data-i18n="draw.menu_window"></button><div class="v41-menu-popover" hidden></div></div>
+      <div class="v41-menu" data-menu="help"><button class="v41-menu-btn" type="button" data-i18n="draw.menu_help"></button><div class="v41-menu-popover" hidden></div></div>
+    </nav>
+    <div class="draw-propertybar" aria-label="object properties">
+      <span class="draw-prop-label">对象</span><span id="draw-prop-type">—</span>
+      <span class="draw-prop-label">X</span><input id="draw-prop-x" class="draw-prop-input" type="number" step="1" value="0">
+      <span class="draw-prop-label">Y</span><input id="draw-prop-y" class="draw-prop-input" type="number" step="1" value="0">
+      <span class="draw-prop-label">W</span><input id="draw-prop-w" class="draw-prop-input" type="number" min="1" step="1" value="0">
+      <span class="draw-prop-label">H</span><input id="draw-prop-h" class="draw-prop-input" type="number" min="1" step="1" value="0">
+      <label class="draw-prop-lock"><input id="draw-prop-lock" type="checkbox">锁定比例</label>
+      <span class="draw-prop-label">角度</span><input id="draw-prop-rotate" class="draw-prop-input draw-prop-angle" type="number" step="1" value="0">
+      <span class="draw-prop-label">选中</span><span id="draw-prop-count">0</span>
+      <span class="grow"></span>
+      <button class="dbtn dbtn--sm" id="v41-prop-rulers" type="button" data-i18n="draw.ruler_show"></button>
+      <button class="dbtn dbtn--sm" id="v41-prop-clear-guides" type="button" data-i18n="draw.ruler_clear"></button>
+      <button class="dbtn dbtn--sm" id="v54-snap-btn" type="button" title="打开吸附设置面板">吸附设置</button>
+    </div>
+    <div class="draw-main">
+      <aside class="draw-toolbox v41-toolbox" id="draw-toolbox" aria-label="toolbox">
+        <div class="v41-tool-grid" id="tool-group"></div>
+        <div class="v41-fg-bg" title="Foreground / Background">
+          <span class="v41-color-box v41-color-box--fg" id="v41-fg-chip"></span>
+          <span class="v41-color-box v41-color-box--bg" id="v41-bg-chip"></span>
+        </div>
+      </aside>
+      <section class="draw-canvas-wrap">
+        <div class="draw-ruler-h v41-ruler" id="ruler-h"><canvas id="ruler-h-canvas"></canvas></div>
+        <div class="draw-canvas-row">
+          <div class="draw-ruler-v v41-ruler" id="ruler-v"><canvas id="ruler-v-canvas"></canvas></div>
+          <main class="draw-stage" id="draw-stage">
+            <div class="draw-paper" id="draw-paper">
+              <canvas id="draw-canvas" width="3200" height="2000"></canvas>
+              <textarea id="draw-text-editor" class="draw-text-editor" hidden spellcheck="false"></textarea>
+            </div>
+            <div class="draw-empty" id="draw-empty" data-i18n="draw.empty_hint"></div>
+          </main>
+        </div>
+        <div class="v42-pagebar" id="v42-pagebar" aria-label="page navigation">
+          <button class="v42-page-btn" id="v50-page-first" type="button" data-i18n="draw.page_nav_first" data-i18n-title="draw.page_nav_first"></button>
+          <button class="v42-page-btn" id="v50-page-prev" type="button" data-i18n="draw.page_nav_prev" data-i18n-title="draw.page_nav_prev"></button>
+          <input class="v42-page-num" id="v50-page-num" type="number" min="1" value="1" aria-label="page number">
+          <span class="v42-page-total" id="v50-page-total">1 / 1</span>
+          <button class="v42-page-btn" id="v50-page-next" type="button" data-i18n="draw.page_nav_next" data-i18n-title="draw.page_nav_next"></button>
+          <button class="v42-page-btn" id="v50-page-last" type="button" data-i18n="draw.page_nav_last" data-i18n-title="draw.page_nav_last"></button>
+          <span class="grow"></span>
+          <button class="v42-page-btn" id="v50-page-add" type="button" title="New Page" data-i18n="draw.page_add" data-i18n-title="draw.page_add"></button>
+          <button class="v42-page-btn" id="v50-page-dup" type="button" title="Duplicate Page" data-i18n="draw.page_duplicate" data-i18n-title="draw.page_duplicate"></button>
+          <button class="v42-page-btn" id="v50-page-del" type="button" title="Delete Page" data-i18n="draw.page_delete" data-i18n-title="draw.page_delete"></button>
+          <button class="v42-page-btn" id="v50-page-up" type="button" title="Move Page Up" data-i18n="draw.page_up" data-i18n-title="draw.page_up"></button>
+          <button class="v42-page-btn" id="v50-page-down" type="button" title="Move Page Down" data-i18n="draw.page_down" data-i18n-title="draw.page_down"></button>
+          <button class="v42-page-btn" id="v52-page-setup" type="button" title="页面设置">页面设置</button>
+          <span class="v42-page-label" id="v50-page-name" data-i18n="draw.page_nav_label"></span>
+        </div>
+      </section>
+      <aside class="draw-dockers v41-dockers" id="draw-dockers">
+        <div class="v41-docker-head">
+          <div class="v41-docker-tabs" id="docker-tabs" role="tablist">
+            <button class="v41-docker-tab is-on" type="button" data-docker-tab="object" role="tab" data-i18n="draw.docker_object"></button>
+            <button class="v41-docker-tab" type="button" data-docker-tab="objectmgr" role="tab">对象管理器</button>
+            <button class="v41-docker-tab" type="button" data-docker-tab="layers" role="tab" data-i18n="draw.docker_layers"></button>
+            <button class="v41-docker-tab" type="button" data-docker-tab="properties" role="tab" data-i18n="draw.docker_properties"></button>
+            <button class="v41-docker-tab" type="button" data-docker-tab="style" role="tab" data-i18n="draw.docker_style"></button>
+            <button class="v41-docker-tab" type="button" data-docker-tab="effects" role="tab" data-i18n="draw.docker_effects"></button>
+            <button class="v41-docker-tab" type="button" data-docker-tab="align" role="tab" data-i18n="draw.docker_align"></button>
+            <button class="v41-docker-tab" type="button" data-docker-tab="data" role="tab" data-i18n="draw.docker_data"></button>
+            <button class="v41-docker-tab" type="button" data-docker-tab="charts" role="tab" data-i18n="draw.docker_charts"></button>
+            <button class="v41-docker-tab" type="button" data-docker-tab="stats" role="tab" data-i18n="draw.docker_stats"></button>
+            <button class="v41-docker-tab" type="button" data-docker-tab="history" role="tab" data-i18n="draw.docker_history"></button>
+          </div>
+          <button class="v41-docker-collapse" id="btn-docker-collapse" type="button" title="Collapse dockers" aria-label="Collapse dockers">»</button>
+        </div>
+        <div class="v41-docker-body" id="docker-body">
+          <!-- 对象 -->
+          <div class="v41-docker-page is-on" data-docker-page="object">
+        <div class="draw-group" id="grp-node" data-docker="object">
+          <div class="draw-label" data-i18n="draw.node_title"></div>
+          <div class="draw-hint small dim" data-i18n="draw.node_insert_hint"></div>
+          <div class="btn-grid">
+            <button class="dbtn dbtn--sm" id="btn-node-corner" type="button" data-i18n="draw.node_corner"></button>
+            <button class="dbtn dbtn--sm" id="btn-node-smooth" type="button" data-i18n="draw.node_smooth"></button>
+          </div>
+        </div>
+        <div class="draw-group" id="grp-shape" data-docker="object">
+          <div class="draw-label" data-i18n="draw.param_title"></div>
+          <div class="draw-row">
+            <span class="draw-label" data-i18n="draw.shape_n"></span>
+            <input type="number" id="shape-n" class="draw-num" min="3" max="24" step="1" value="6">
+          </div>
+          <div class="draw-row">
+            <span class="draw-label" data-i18n="draw.shape_inner"></span>
+            <input type="number" id="shape-inner" class="draw-num" min="0.10" max="0.95" step="0.05" value="0.45">
+          </div>
+        </div>
+        <div class="draw-group" id="grp-tools" data-docker="object">
+          <div class="draw-label" data-i18n="draw.tools">绘图工具</div>
+          <button class="dbtn dbtn--sm" id="btn-insert-image" type="button" data-i18n="draw.insert_image"></button>
+        </div>
+        <details class="v43-symbol-section" id="v43-symbol-section" open>
+          <summary class="v43-symbol-summary" data-i18n="draw.symbol_title"></summary>
+          <div class="v43-symbol-cats" id="v43-symbol-cats">
+            <button class="v43-sym-cat is-on" type="button" data-sym-cat="flow" data-i18n="draw.symbol_flow"></button>
+            <button class="v43-sym-cat" type="button" data-sym-cat="callout" data-i18n="draw.symbol_callout"></button>
+            <button class="v43-sym-cat" type="button" data-sym-cat="decor" data-i18n="draw.symbol_decor"></button>
+            <button class="v43-sym-cat" type="button" data-sym-cat="axis" data-i18n="draw.symbol_axis"></button>
+          </div>
+          <div class="v43-symbol-grid" id="v43-symbol-grid"></div>
+        </details>
+        <details class="v43-symbol-section v50-pages-section" id="v50-pages-section">
+          <summary class="v43-symbol-summary" data-i18n="draw.page_thumbs"></summary>
+          <div class="v50-page-thumbs" id="v50-page-thumbs"></div>
+        </details>
+        <details class="v43-symbol-section v50-textpath-section" id="v50-textpath-section">
+          <summary class="v43-symbol-summary" data-i18n="draw.textpath_title"></summary>
+          <div class="v50-textpath-panel">
+            <input type="text" id="v50-tp-text" class="draw-sel" value="数统科研示意图" placeholder="Text">
+            <div class="draw-row">
+              <select id="v50-tp-dir" class="draw-sel">
+                <option value="ltr" data-i18n="draw.textpath_ltr"></option>
+                <option value="rtl" data-i18n="draw.textpath_rtl"></option>
+              </select>
+              <select id="v50-tp-side" class="draw-sel">
+                <option value="above" data-i18n="draw.textpath_above"></option>
+                <option value="below" data-i18n="draw.textpath_below"></option>
+              </select>
+            </div>
+            <div class="draw-row">
+              <span class="draw-label" data-i18n="draw.textpath_offset"></span>
+              <input type="range" id="v50-tp-offset" min="0" max="100" step="1" value="0">
+              <span class="mono draw-val" id="v50-tp-offset-val">0%</span>
+            </div>
+            <div class="draw-row">
+              <label class="draw-check"><input type="checkbox" id="v50-tp-fit" checked><span data-i18n="draw.textpath_fit"></span></label>
+            </div>
+            <div class="draw-row">
+              <select id="v50-tp-font" class="draw-sel" title="字体"></select>
+              <input type="number" id="v50-tp-size" class="draw-num" min="8" max="160" step="1" value="26" title="字号">
+            </div>
+            <div class="btn-grid">
+              <button class="dbtn dbtn--sm" id="v50-tp-bind" type="button" data-i18n="draw.textpath_bind"></button>
+              <button class="dbtn dbtn--sm" id="v50-tp-unbind" type="button" data-i18n="draw.textpath_unbind"></button>
+            </div>
+          </div>
+        </details>
+          </div>
+          <!-- V5.2 对象管理器 -->
+          <div class="v41-docker-page" data-docker-page="objectmgr">
+            <div class="draw-group" id="grp-objectmgr" data-docker="objectmgr">
+              <div class="draw-label">对象管理器</div>
+              <div class="draw-hint small dim">双击名称重命名 · 拖动行调整层级与顺序</div>
+              <div class="v52-objmgr" id="v52-objmgr"></div>
+              <div class="btn-grid">
+                <button class="dbtn dbtn--sm" id="v52-om-up" type="button" title="上移一层">↑ 上移</button>
+                <button class="dbtn dbtn--sm" id="v52-om-down" type="button" title="下移一层">↓ 下移</button>
+              </div>
+            </div>
+          </div>
+          <!-- 图层 -->
+          <div class="v41-docker-page" data-docker-page="layers">
+        <div class="draw-group" id="grp-layers" data-docker="layers">
+          <div class="draw-label" data-i18n="draw.layers"></div>
+          <div class="layer-list" id="layer-list"></div>
+          <div class="btn-grid">
+            <button class="dbtn dbtn--sm" id="btn-layer-new" type="button" data-i18n="draw.layer_new"></button>
+            <button class="dbtn dbtn--sm" id="btn-layer-rename" type="button" data-i18n="draw.layer_rename"></button>
+            <button class="dbtn dbtn--sm" id="btn-layer-show" type="button" data-i18n="draw.layer_show"></button>
+            <button class="dbtn dbtn--sm" id="btn-layer-lock" type="button" data-i18n="draw.layer_lock"></button>
+            <button class="dbtn dbtn--sm" id="btn-layer-up" type="button" data-i18n="draw.layer_up"></button>
+            <button class="dbtn dbtn--sm" id="btn-layer-down" type="button" data-i18n="draw.layer_down"></button>
+            <button class="dbtn dbtn--sm dbtn--danger" id="btn-layer-delete" type="button" data-i18n="draw.layer_delete"></button>
+          </div>
+        </div>
+          </div>
+          <!-- 属性 -->
+          <div class="v41-docker-page" data-docker-page="properties">
+        <div class="draw-group" id="grp-transform" data-docker="properties">
+          <div class="draw-label" data-i18n="draw.transform_title"></div>
+          <div class="draw-hint small dim" data-i18n="draw.transform_center_hint"></div>
+          <div class="draw-row" data-field="rotate">
+            <span class="draw-label" data-i18n="draw.rotate"></span>
+            <button class="dbtn dbtn--sm tr-step" type="button" data-step="-15" data-key="rotate" title="−15">−15</button>
+            <button class="dbtn dbtn--sm tr-step" type="button" data-step="-1" data-key="rotate" title="−1">−1</button>
+            <input type="number" id="tr-rotate" class="draw-num" min="-360" max="360" step="1" value="0">
+            <button class="dbtn dbtn--sm tr-step" type="button" data-step="1" data-key="rotate" title="+1">+1</button>
+            <button class="dbtn dbtn--sm tr-step" type="button" data-step="15" data-key="rotate" title="+15">+15</button>
+          </div>
+          <div class="draw-row" data-field="skewX">
+            <span class="draw-label" data-i18n="draw.skew_x"></span>
+            <button class="dbtn dbtn--sm tr-step" type="button" data-step="-15" data-key="skewX" title="−15">−15</button>
+            <button class="dbtn dbtn--sm tr-step" type="button" data-step="-1" data-key="skewX" title="−1">−1</button>
+            <input type="number" id="tr-skewx" class="draw-num" min="-45" max="45" step="1" value="0">
+            <button class="dbtn dbtn--sm tr-step" type="button" data-step="1" data-key="skewX" title="+1">+1</button>
+            <button class="dbtn dbtn--sm tr-step" type="button" data-step="15" data-key="skewX" title="+15">+15</button>
+          </div>
+          <div class="draw-row" data-field="skewY">
+            <span class="draw-label" data-i18n="draw.skew_y"></span>
+            <button class="dbtn dbtn--sm tr-step" type="button" data-step="-15" data-key="skewY" title="−15">−15</button>
+            <button class="dbtn dbtn--sm tr-step" type="button" data-step="-1" data-key="skewY" title="−1">−1</button>
+            <input type="number" id="tr-skewy" class="draw-num" min="-45" max="45" step="1" value="0">
+            <button class="dbtn dbtn--sm tr-step" type="button" data-step="1" data-key="skewY" title="+1">+1</button>
+            <button class="dbtn dbtn--sm tr-step" type="button" data-step="15" data-key="skewY" title="+15">+15</button>
+          </div>
+        </div>
+        <details class="v43-symbol-section v53-xform-section" id="v53-xform-section" open>
+          <summary class="v43-symbol-summary">数值变换</summary>
+          <div class="v53-xform-grid">
+            <label class="v53-field"><span>X</span><input type="number" id="v53-xf-x" class="draw-num" step="1"></label>
+            <label class="v53-field"><span>Y</span><input type="number" id="v53-xf-y" class="draw-num" step="1"></label>
+            <label class="v53-field"><span>W</span><input type="number" id="v53-xf-w" class="draw-num" min="1" step="1"></label>
+            <label class="v53-field"><span>H</span><input type="number" id="v53-xf-h" class="draw-num" min="1" step="1"></label>
+            <label class="v53-field"><span>旋转</span><input type="number" id="v53-xf-rotate" class="draw-num" min="-360" max="360" step="1" value="0"></label>
+            <label class="v53-field"><span>斜切X</span><input type="number" id="v53-xf-skewx" class="draw-num" min="-45" max="45" step="1" value="0"></label>
+            <label class="v53-field"><span>斜切Y</span><input type="number" id="v53-xf-skewy" class="draw-num" min="-45" max="45" step="1" value="0"></label>
+          </div>
+          <div class="btn-grid v53-mirror-btns">
+            <button class="dbtn dbtn--sm" id="v53-mirror-h" type="button" title="水平镜像">⇄ 水平镜像</button>
+            <button class="dbtn dbtn--sm" id="v53-mirror-v" type="button" title="垂直镜像">⇅ 垂直镜像</button>
+          </div>
+          <div class="draw-row v53-repeat-row">
+            <span class="draw-label">步进复制</span>
+            <input type="number" id="v53-repeat-count" class="draw-num" min="1" max="50" step="1" value="2" title="份数">
+            <input type="number" id="v53-repeat-dx" class="draw-num" step="1" value="24" title="水平偏移">
+            <input type="number" id="v53-repeat-dy" class="draw-num" step="1" value="24" title="垂直偏移">
+            <button class="dbtn dbtn--sm" id="v53-repeat-go" type="button">应用</button>
+          </div>
+        </details>
+        <div class="draw-group" id="grp-font" data-docker="properties">
+          <div class="draw-label" data-i18n="draw.font"></div>
+          <select id="font-sel" class="draw-sel"></select>
+          <div class="draw-row">
+            <span class="draw-label" data-i18n="draw.font_size"></span>
+            <input type="range" id="font-size" min="12" max="96" step="1" value="26">
+            <span class="mono draw-val" id="font-size-val">26</span>
+          </div>
+          <div class="draw-row">
+            <button class="dbtn dbtn--sm" id="btn-bold" type="button" data-i18n="draw.bold">加粗</button>
+            <button class="dbtn dbtn--sm" id="btn-italic" type="button" data-i18n="draw.italic">斜体</button>
+          </div>
+          <div class="v53-typo-grid">
+            <label class="v53-field"><span>对齐</span>
+              <select id="v53-text-align" class="draw-sel">
+                <option value="left">左对齐</option>
+                <option value="center">居中</option>
+                <option value="right">右对齐</option>
+              </select>
+            </label>
+            <label class="v53-field"><span>字距</span><input type="number" id="v53-letter-spacing" class="draw-num" min="-10" max="80" step="0.5" value="0"></label>
+            <label class="v53-field"><span>行高</span><input type="number" id="v53-line-height" class="draw-num" min="0.6" max="4" step="0.1" value="1.3"></label>
+            <label class="v53-field"><span>换行宽</span><input type="number" id="v53-wrap-width" class="draw-num" min="0" max="4000" step="10" value="0" title="0=不换行"></label>
+            <label class="draw-check v53-vertical"><input type="checkbox" id="v53-text-vertical"><span>竖排文字</span></label>
+          </div>
+        </div>
+        <div class="draw-group" id="grp-view" data-docker="properties">
+          <div class="draw-label" data-i18n="draw.view"></div>
+          <div class="draw-row">
+            <label class="draw-check"><input type="checkbox" id="grid-toggle" checked><span data-i18n="draw.grid"></span></label>
+            <label class="draw-check"><input type="checkbox" id="snap-toggle" checked><span data-i18n="draw.snap"></span></label>
+          </div>
+          <div class="draw-row zoom-row">
+            <button class="dbtn dbtn--sm" id="btn-zoom-out" type="button" title="Zoom out">−</button>
+            <span class="mono draw-zoom" id="zoom-val">100%</span>
+            <button class="dbtn dbtn--sm" id="btn-zoom-in" type="button" title="Zoom in">＋</button>
+            <button class="dbtn dbtn--sm" id="btn-zoom-fit" type="button" data-i18n="draw.zoom_fit"></button>
+          </div>
+        </div>
+        <div class="draw-group v54-snap-group" id="grp-snap" data-docker="properties">
+          <div class="draw-label">吸附设置</div>
+          <div class="v54-snap-checks">
+            <label class="draw-check"><input type="checkbox" id="v54-snap-grid" checked><span>网格吸附</span></label>
+            <label class="draw-check"><input type="checkbox" id="v54-snap-objects" checked><span>对象吸附</span></label>
+            <label class="draw-check"><input type="checkbox" id="v54-snap-nodes" checked><span>节点吸附</span></label>
+            <label class="draw-check"><input type="checkbox" id="v54-snap-guides" checked><span>参考线吸附</span></label>
+          </div>
+          <div class="draw-row">
+            <span class="draw-label">网格间距</span>
+            <input type="number" id="v54-snap-size" class="draw-num" min="2" max="100" step="1" value="10" title="网格吸附步长（2–100 px）">
+            <span class="draw-label">px</span>
+          </div>
+          <div class="draw-hint small dim">按住 Alt 拖动可临时绕过吸附；总开关见「视图 → 吸附与智能对齐」。</div>
+        </div>
+        <div class="draw-group" id="grp-export" data-docker="properties">
+          <div class="draw-label" data-i18n="draw.export_settings"></div>
+          <div class="draw-row">
+            <span class="draw-label" data-i18n="draw.export_scale"></span>
+            <select id="export-scale" class="draw-sel" style="width:84px">
+              <option value="1">1×</option>
+              <option value="2" selected>2×</option>
+              <option value="3">3×</option>
+              <option value="4">4×</option>
+            </select>
+            <span class="mono draw-val v54-export-dpi" id="export-dpi" title="导出分辨率 = 96 × 缩放倍率">192 DPI</span>
+          </div>
+          <div class="draw-row">
+            <span class="draw-label">导出范围</span>
+            <select id="export-scope" class="draw-sel v54-export-scope" title="整页 / 仅选中对象（选区）/ 全部页面">
+              <option value="page" selected>整页（当前页）</option>
+              <option value="selection">选区（仅选中对象）</option>
+              <option value="all">全部页面</option>
+            </select>
+          </div>
+          <div class="draw-row">
+            <label class="draw-check"><input type="checkbox" id="export-grid" checked><span data-i18n="draw.export_grid"></span></label>
+          </div>
+          <div class="draw-row">
+            <label class="draw-check"><input type="checkbox" id="export-transparent"><span data-i18n="draw.export_transparent"></span></label>
+          </div>
+          <div class="draw-row">
+            <label class="draw-check"><input type="checkbox" id="v50-export-all"><span data-i18n="draw.page_export_all"></span></label>
+          </div>
+          <div class="btn-grid v54-export-btns">
+            <button class="dbtn dbtn--sm" id="v54-export-png" type="button" title="按当前导出范围导出 PNG">导出 PNG</button>
+            <button class="dbtn dbtn--sm" id="v54-export-svg" type="button" title="按当前导出范围导出 SVG">导出 SVG</button>
+            <button class="dbtn dbtn--sm" id="v54-export-jpg" type="button" title="按当前导出范围导出 JPG">导出 JPG</button>
+            <button class="dbtn dbtn--sm" id="v54-export-pdf" type="button" title="按当前导出范围导出 PDF">导出 PDF</button>
+          </div>
+        </div>
+          </div>
+          <!-- 样式 -->
+          <div class="v41-docker-page" data-docker-page="style">
+        <div class="draw-group" id="grp-style" data-docker="style">
+          <div class="draw-label" data-i18n="draw.stroke"></div>
+          <div class="draw-row">
+            <input type="color" id="stroke-color" value="#0f172a" class="draw-color">
+            <div class="swatches" id="stroke-swatches"></div>
+          </div>
+          <div class="draw-label" data-i18n="draw.fill"></div>
+          <div class="draw-row">
+            <input type="color" id="fill-color" value="#bfdbfe" class="draw-color">
+            <label class="draw-check"><input type="checkbox" id="fill-none" checked><span data-i18n="draw.no_fill"></span></label>
+          </div>
+          <div class="draw-row">
+            <span class="draw-label" data-i18n="draw.width"></span>
+            <input type="range" id="line-width" min="1" max="16" step="1" value="3">
+            <span class="mono draw-val" id="line-width-val">3</span>
+          </div>
+          <div class="draw-row">
+            <span class="draw-label" data-i18n="draw.dash"></span>
+            <select id="dash-sel" class="draw-sel">
+              <option value="solid" data-i18n="draw.dash_solid">实线</option>
+              <option value="dashed" data-i18n="draw.dash_dashed">虚线</option>
+              <option value="dotted" data-i18n="draw.dash_dotted">点线</option>
+            </select>
+          </div>
+          <div class="draw-row">
+            <span class="draw-label" data-i18n="draw.opacity"></span>
+            <input type="range" id="opacity" min="10" max="100" step="5" value="100">
+            <span class="mono draw-val" id="opacity-val">100</span>
+          </div>
+        </div>
+        <div class="draw-group" id="grp-v53-pattern" data-docker="style">
+          <div class="draw-label">图案填充</div>
+          <div class="draw-row">
+            <label class="draw-check"><input type="checkbox" id="v53-pattern-on"><span>启用图案</span></label>
+            <select id="v53-pattern-kind" class="draw-sel">
+              <option value="hatch">斜线</option>
+              <option value="crosshatch">交叉线</option>
+              <option value="dots">圆点</option>
+              <option value="checker">棋盘</option>
+              <option value="brick">砖纹</option>
+            </select>
+          </div>
+          <div class="draw-row">
+            <span class="draw-label">角度</span>
+            <input type="number" id="v53-pattern-angle" class="draw-num" min="-360" max="360" step="5" value="45">
+            <span class="draw-label">间距</span>
+            <input type="number" id="v53-pattern-spacing" class="draw-num" min="3" max="80" step="1" value="10">
+          </div>
+          <div class="draw-row">
+            <span class="draw-label">颜色</span>
+            <input type="color" id="v53-pattern-color" value="#64748b" class="draw-color">
+            <label class="draw-check"><input type="checkbox" id="v53-pattern-bg-on"><span>底色</span></label>
+            <input type="color" id="v53-pattern-bg" value="#ffffff" class="draw-color">
+          </div>
+          <div class="draw-label">高级描边</div>
+          <div class="draw-row">
+            <span class="draw-label">端点</span>
+            <select id="v53-linecap" class="draw-sel">
+              <option value="butt">平头</option>
+              <option value="round" selected>圆头</option>
+              <option value="square">方头</option>
+            </select>
+            <span class="draw-label">转角</span>
+            <select id="v53-linejoin" class="draw-sel">
+              <option value="miter">尖角</option>
+              <option value="round" selected>圆角</option>
+              <option value="bevel">斜角</option>
+            </select>
+          </div>
+          <div class="draw-row">
+            <span class="draw-label">尖角限</span>
+            <input type="number" id="v53-miterlimit" class="draw-num" min="1" max="20" step="1" value="4">
+          </div>
+          <div class="draw-row">
+            <span class="draw-label">起点箭头</span>
+            <select id="v53-start-arrow" class="draw-sel">
+              <option value="none" selected>无</option>
+              <option value="arrow">箭头</option>
+              <option value="triangle">三角</option>
+              <option value="dot">圆点</option>
+              <option value="diamond">菱形</option>
+            </select>
+          </div>
+          <div class="draw-row">
+            <span class="draw-label">终点箭头</span>
+            <select id="v53-end-arrow" class="draw-sel">
+              <option value="none" selected>无</option>
+              <option value="arrow">箭头</option>
+              <option value="triangle">三角</option>
+              <option value="dot">圆点</option>
+              <option value="diamond">菱形</option>
+            </select>
+          </div>
+        </div>
+          </div>
+          <!-- 效果 -->
+          <div class="v41-docker-page" data-docker-page="effects">
+        <div class="draw-group" id="grp-effects" data-docker="effects">
+          <div class="draw-label" data-i18n="draw.effect_title"></div>
+          <div class="draw-row">
+            <span class="draw-label" data-i18n="draw.effect_fill_mode"></span>
+            <select id="effect-fill-mode" class="draw-sel draw-effect-sel">
+              <option value="solid" data-i18n="draw.effect_solid">纯色</option>
+              <option value="gradient" data-i18n="draw.effect_gradient">线性渐变</option>
+            </select>
+          </div>
+          <div class="draw-effect-block" id="effect-gradient-block">
+            <div class="draw-row">
+              <span class="draw-label" data-i18n="draw.gradient_type"></span>
+              <select id="v42-gradient-type" class="draw-sel draw-effect-sel">
+                <option value="linear" data-i18n="draw.gradient_linear"></option>
+                <option value="radial" data-i18n="draw.gradient_radial"></option>
+              </select>
+            </div>
+            <div class="draw-row" id="v42-radial-center" hidden>
+              <span class="draw-label" data-i18n="draw.gradient_center"></span>
+              <span class="draw-label" data-i18n="draw.gradient_fx"></span>
+              <input type="number" id="v42-gradient-fx" class="draw-num" min="-1" max="1" step="0.1" value="0">
+              <span class="draw-label" data-i18n="draw.gradient_fy"></span>
+              <input type="number" id="v42-gradient-fy" class="draw-num" min="-1" max="1" step="0.1" value="0">
+            </div>
+            <div class="v42-stops-head">
+              <span class="draw-label" data-i18n="draw.gradient_stops"></span>
+              <button class="dbtn dbtn--sm" id="v42-stop-add" type="button" data-i18n="draw.gradient_add_stop"></button>
+            </div>
+            <div class="v42-stops-list" id="v42-stops-list"></div>
+            <div class="draw-row">
+              <span class="draw-label" data-i18n="draw.effect_from"></span>
+              <input type="color" id="gradient-from" value="#bfdbfe" class="draw-color">
+              <span class="draw-label" data-i18n="draw.effect_to"></span>
+              <input type="color" id="gradient-to" value="#2563eb" class="draw-color">
+            </div>
+            <div class="draw-row">
+              <span class="draw-label" data-i18n="draw.effect_angle"></span>
+              <input type="number" id="gradient-angle" class="draw-num" min="0" max="360" step="1" value="0">
+              <span class="mono draw-val" id="gradient-angle-val">0°</span>
+            </div>
+            <div class="draw-row draw-effect-presets">
+              <button class="dbtn dbtn--sm grad-dir" type="button" data-angle="0" data-i18n="draw.effect_h"></button>
+              <button class="dbtn dbtn--sm grad-dir" type="button" data-angle="45" data-i18n="draw.effect_diag"></button>
+              <button class="dbtn dbtn--sm grad-dir" type="button" data-angle="90" data-i18n="draw.effect_v"></button>
+              <button class="dbtn dbtn--sm grad-dir" type="button" data-angle="135" data-i18n="draw.effect_diag_rev"></button>
+            </div>
+          </div>
+          <div class="draw-effect-block">
+            <div class="draw-row">
+              <label class="draw-check"><input type="checkbox" id="shadow-on"><span data-i18n="draw.effect_shadow"></span></label>
+              <input type="color" id="shadow-color" value="#334155" class="draw-color">
+            </div>
+            <div class="draw-row">
+              <span class="draw-label" data-i18n="draw.effect_blur"></span>
+              <input type="range" id="shadow-blur" min="0" max="40" step="1" value="8">
+              <span class="mono draw-val" id="shadow-blur-val">8</span>
+            </div>
+            <div class="draw-row">
+              <span class="draw-label" data-i18n="draw.effect_offset_x"></span>
+              <input type="number" id="shadow-ox" class="draw-num" min="-40" max="40" step="1" value="2">
+              <span class="draw-label" data-i18n="draw.effect_offset_y"></span>
+              <input type="number" id="shadow-oy" class="draw-num" min="-40" max="40" step="1" value="3">
+            </div>
+          </div>
+        </div>
+        <div class="draw-group" id="grp-effect-presets" data-docker="effects">
+          <div class="draw-row">
+            <div class="draw-label" data-i18n="draw.effect_preset_title"></div>
+            <span class="grow"></span>
+            <button class="dbtn dbtn--sm" id="v43-preset-reset" type="button" data-i18n="draw.effect_preset_reset"></button>
+          </div>
+          <div class="v43-preset-grid" id="v43-preset-grid"></div>
+        </div>
+        <div class="draw-group" id="grp-v50-filter" data-docker="effects">
+          <div class="draw-label" data-i18n="draw.filter_title"></div>
+          <div class="v50-filter-chain" id="v50-filter-chain"></div>
+          <div class="draw-row">
+            <select id="v50-filter-kind" class="draw-sel draw-effect-sel">
+              <option value="blur" data-i18n="draw.filter_blur"></option>
+              <option value="brightness" data-i18n="draw.filter_brightness"></option>
+              <option value="contrast" data-i18n="draw.filter_contrast"></option>
+              <option value="saturate" data-i18n="draw.filter_saturate"></option>
+              <option value="hue-rotate" data-i18n="draw.filter_hue_rotate"></option>
+              <option value="sepia" data-i18n="draw.filter_sepia"></option>
+              <option value="invert" data-i18n="draw.filter_invert"></option>
+            </select>
+            <input type="number" id="v50-filter-val" class="draw-num" step="0.1" value="6" style="width:64px">
+            <button class="dbtn dbtn--sm" id="v50-filter-add" type="button" data-i18n="draw.filter_add"></button>
+            <button class="dbtn dbtn--sm" id="v50-filter-reset" type="button" data-i18n="draw.filter_reset"></button>
+          </div>
+        </div>
+          </div>
+          <!-- 对齐 -->
+          <div class="v41-docker-page" data-docker-page="align">
+        <div class="draw-group" id="grp-align" data-docker="align">
+          <div class="draw-label" data-i18n="draw.align_title"></div>
+          <div class="btn-grid">
+            <button class="dbtn dbtn--sm align-btn" type="button" data-align="left" data-i18n="draw.align_left"></button>
+            <button class="dbtn dbtn--sm align-btn" type="button" data-align="hcenter" data-i18n="draw.align_hcenter"></button>
+            <button class="dbtn dbtn--sm align-btn" type="button" data-align="right" data-i18n="draw.align_right"></button>
+            <button class="dbtn dbtn--sm align-btn" type="button" data-align="top" data-i18n="draw.align_top"></button>
+            <button class="dbtn dbtn--sm align-btn" type="button" data-align="vcenter" data-i18n="draw.align_vcenter"></button>
+            <button class="dbtn dbtn--sm align-btn" type="button" data-align="bottom" data-i18n="draw.align_bottom"></button>
+            <button class="dbtn dbtn--sm dist-btn" type="button" data-dist="h" data-i18n="draw.dist_h"></button>
+            <button class="dbtn dbtn--sm dist-btn" type="button" data-dist="v" data-i18n="draw.dist_v"></button>
+            <button class="dbtn dbtn--sm page-align-btn" type="button" data-page-align="left" data-i18n="draw.page_left"></button>
+            <button class="dbtn dbtn--sm page-align-btn" type="button" data-page-align="hcenter" data-i18n="draw.page_hcenter"></button>
+            <button class="dbtn dbtn--sm page-align-btn" type="button" data-page-align="right" data-i18n="draw.page_right"></button>
+            <button class="dbtn dbtn--sm page-align-btn" type="button" data-page-align="top" data-i18n="draw.page_top"></button>
+            <button class="dbtn dbtn--sm page-align-btn" type="button" data-page-align="vcenter" data-i18n="draw.page_vcenter"></button>
+            <button class="dbtn dbtn--sm page-align-btn" type="button" data-page-align="bottom" data-i18n="draw.page_bottom"></button>
+          </div>
+          <div class="btn-grid">
+            <button class="dbtn dbtn--sm" id="btn-group" type="button" data-i18n="draw.group"></button>
+            <button class="dbtn dbtn--sm" id="btn-ungroup" type="button" data-i18n="draw.ungroup"></button>
+          </div>
+          <div class="v50-boolean-group" id="v50-boolean-group">
+            <div class="draw-label" data-i18n="draw.boolean_title"></div>
+            <div class="btn-grid">
+              <button class="dbtn dbtn--sm v50-bool-btn" type="button" data-boolean="union" data-i18n="draw.boolean_union"></button>
+              <button class="dbtn dbtn--sm v50-bool-btn" type="button" data-boolean="intersect" data-i18n="draw.boolean_intersect"></button>
+              <button class="dbtn dbtn--sm v50-bool-btn" type="button" data-boolean="subtract" data-i18n="draw.boolean_subtract"></button>
+              <button class="dbtn dbtn--sm v50-bool-btn" type="button" data-boolean="trim" data-i18n="draw.boolean_trim"></button>
+            </div>
+          </div>
+        </div>
+          </div>
+          <!-- 数据 -->
+          <div class="v41-docker-page" data-docker-page="data">
+        <div class="draw-group" id="grp-data" data-docker="data">
+          <div class="draw-label" data-i18n="draw.data_title"></div>
+          <div class="draw-row">
+            <span class="draw-label" data-i18n="draw.data_source"></span>
+            <select id="data-source" class="draw-sel draw-chart-sel">
+              <option value="result" data-i18n="draw.source.result"></option>
+              <option value="column" data-i18n="draw.source.column"></option>
+              <option value="csv" data-i18n="draw.source.csv"></option>
+            </select>
+            <button class="dbtn dbtn--sm" id="btn-data-refresh" type="button" data-i18n="draw.data_refresh"></button>
+          </div>
+          <div class="draw-row">
+            <span class="draw-label" data-i18n="draw.data_var"></span>
+            <select id="data-variable" class="draw-sel draw-chart-sel"></select>
+          </div>
+          <div class="draw-row" id="csv-controls" hidden>
+            <button class="dbtn dbtn--sm" id="btn-csv-import" type="button" data-i18n="draw.data_import_csv"></button>
+            <input type="file" id="csv-file" accept=".csv,text/csv" hidden>
+            <span class="draw-label" data-i18n="draw.data_csv_col"></span>
+            <input type="number" id="csv-col" class="draw-num" min="0" max="200" step="1" value="0" style="width:54px">
+          </div>
+          <div class="draw-hint small dim mono" id="data-preview"></div>
+          <div class="draw-hint small dim" id="data-hint"></div>
+        </div>
+          </div>
+          <!-- 图表 -->
+          <div class="v41-docker-page" data-docker-page="charts">
+        <div class="draw-group" id="grp-chart" data-docker="charts">
+          <div class="draw-label" data-i18n="draw.chart_title"></div>
+          <div class="chart-grid" id="chart-grid">
+            <button class="dbtn dbtn--sm chart-type-btn" type="button" data-chart="histogram" data-i18n="chart.t.histogram"></button>
+            <button class="dbtn dbtn--sm chart-type-btn" type="button" data-chart="density" data-i18n="chart.t.density"></button>
+            <button class="dbtn dbtn--sm chart-type-btn" type="button" data-chart="cdf" data-i18n="chart.t.cdf"></button>
+            <button class="dbtn dbtn--sm chart-type-btn" type="button" data-chart="box" data-i18n="chart.t.box"></button>
+            <button class="dbtn dbtn--sm chart-type-btn" type="button" data-chart="violin" data-i18n="chart.t.violin"></button>
+            <button class="dbtn dbtn--sm chart-type-btn" type="button" data-chart="qq" data-i18n="chart.t.qq"></button>
+            <button class="dbtn dbtn--sm chart-type-btn" type="button" data-chart="pp" data-i18n="chart.t.pp"></button>
+            <button class="dbtn dbtn--sm chart-type-btn" type="button" data-chart="ridgeline" data-i18n="chart.t.ridgeline"></button>
+            <button class="dbtn dbtn--sm chart-type-btn" type="button" data-chart="bar" data-i18n="chart.t.bar"></button>
+            <button class="dbtn dbtn--sm chart-type-btn" type="button" data-chart="barh" data-i18n="chart.t.barh"></button>
+            <button class="dbtn dbtn--sm chart-type-btn" type="button" data-chart="stacked" data-i18n="chart.t.stacked"></button>
+            <button class="dbtn dbtn--sm chart-type-btn" type="button" data-chart="line" data-i18n="chart.t.line"></button>
+            <button class="dbtn dbtn--sm chart-type-btn" type="button" data-chart="area" data-i18n="chart.t.area"></button>
+            <button class="dbtn dbtn--sm chart-type-btn" type="button" data-chart="step" data-i18n="chart.t.step"></button>
+            <button class="dbtn dbtn--sm chart-type-btn" type="button" data-chart="pie" data-i18n="chart.t.pie"></button>
+            <button class="dbtn dbtn--sm chart-type-btn" type="button" data-chart="doughnut" data-i18n="chart.t.doughnut"></button>
+            <button class="dbtn dbtn--sm chart-type-btn" type="button" data-chart="scatter" data-i18n="chart.t.scatter"></button>
+            <button class="dbtn dbtn--sm chart-type-btn" type="button" data-chart="bubble" data-i18n="chart.t.bubble"></button>
+            <button class="dbtn dbtn--sm chart-type-btn" type="button" data-chart="radar" data-i18n="chart.t.radar"></button>
+            <button class="dbtn dbtn--sm chart-type-btn" type="button" data-chart="combo" data-i18n="chart.t.combo"></button>
+            <button class="dbtn dbtn--sm chart-type-btn" type="button" data-chart="heatmap" data-i18n="chart.t.heatmap"></button>
+            <button class="dbtn dbtn--sm chart-type-btn" type="button" data-chart="waterfall" data-i18n="chart.t.waterfall"></button>
+            <button class="dbtn dbtn--sm chart-type-btn" type="button" data-chart="lollipop" data-i18n="chart.t.lollipop"></button>
+            <button class="dbtn dbtn--sm chart-type-btn" type="button" data-chart="pareto" data-i18n="chart.t.pareto"></button>
+            <button class="dbtn dbtn--sm chart-type-btn" type="button" data-chart="funnel" data-i18n="chart.t.funnel"></button>
+            <button class="dbtn dbtn--sm chart-type-btn" type="button" data-chart="treemap" data-i18n="chart.t.treemap"></button>
+            <button class="dbtn dbtn--sm chart-type-btn" type="button" data-chart="candlestick" data-i18n="chart.t.candlestick"></button>
+            <button class="dbtn dbtn--sm chart-type-btn" type="button" data-chart="roc" data-i18n="chart.t.roc"></button>
+            <button class="dbtn dbtn--sm chart-type-btn" type="button" data-chart="residual" data-i18n="chart.t.residual"></button>
+            <button class="dbtn dbtn--sm chart-type-btn" type="button" data-chart="errorbar" data-i18n="chart.t.errorbar"></button>
+            <button class="dbtn dbtn--sm chart-type-btn" type="button" data-chart="stackarea" data-i18n="chart.t.stackarea"></button>
+            <button class="dbtn dbtn--sm chart-type-btn" type="button" data-chart="rose" data-i18n="chart.t.rose"></button>
+            <button class="dbtn dbtn--sm chart-type-btn" type="button" data-chart="dumbbell" data-i18n="chart.t.dumbbell"></button>
+            <button class="dbtn dbtn--sm chart-type-btn" type="button" data-chart="bullet" data-i18n="chart.t.bullet"></button>
+            <button class="dbtn dbtn--sm chart-type-btn" type="button" data-chart="hexbin" data-i18n="chart.t.hexbin"></button>
+            <button class="dbtn dbtn--sm chart-type-btn" type="button" data-chart="contour" data-i18n="chart.t.contour"></button>
+            <button class="dbtn dbtn--sm chart-type-btn" type="button" data-chart="corr" data-i18n="chart.t.corr"></button>
+            <button class="dbtn dbtn--sm chart-type-btn" type="button" data-chart="spectrum" data-i18n="chart.t.spectrum"></button>
+            <button class="dbtn dbtn--sm chart-type-btn" type="button" data-chart="scalogram" data-i18n="chart.t.scalogram"></button>
+          </div>
+          <div class="draw-row" id="chart-hist-opts">
+            <span class="draw-label" data-i18n="draw.chart_bins"></span>
+            <input type="number" id="chart-bins" class="draw-num" min="4" max="120" step="1" value="30">
+            <label class="draw-check"><input type="checkbox" id="chart-kde" checked><span data-i18n="draw.chart_kde"></span></label>
+            <label class="draw-check"><input type="checkbox" id="chart-cumulative"><span data-i18n="draw.chart_cumulative"></span></label>
+          </div>
+          <div class="draw-row">
+            <span class="draw-label" data-i18n="draw.chart_palette"></span>
+            <select id="chart-palette" class="draw-sel draw-chart-sel">
+              <option value="aurora">Aurora</option>
+              <option value="tide">Tide</option>
+              <option value="ember">Ember</option>
+              <option value="mono">Mono</option>
+              <option value="forest">Forest</option>
+              <option value="candy">Candy</option>
+            </select>
+            <button class="dbtn dbtn--sm dbtn--primary" id="btn-chart-insert" type="button" data-i18n="draw.chart_insert"></button>
+          </div>
+          <div class="draw-row">
+            <span class="draw-label" data-i18n="draw.chart_current"></span>
+            <span class="mono draw-val" id="chart-summary">—</span>
+            <button class="dbtn dbtn--sm" id="btn-chart-refresh" type="button" data-i18n="draw.chart_refresh"></button>
+          </div>
+          <div class="draw-hint small dim" id="chart-hint" data-i18n="draw.chart_no_sel"></div>
+        </div>
+          </div>
+          <!-- 统计 -->
+          <div class="v41-docker-page" data-docker-page="stats">
+        <div class="draw-group" id="grp-stats" data-docker="stats">
+          <div class="draw-label" data-i18n="draw.stats_title"></div>
+          <div class="stats-grid" id="stats-grid">
+            <div class="stat-card"><span data-i18n="draw.stats_n"></span><b class="mono" id="stats-n">—</b></div>
+            <div class="stat-card"><span data-i18n="draw.stats_mean"></span><b class="mono" id="stats-mean">—</b></div>
+            <div class="stat-card"><span data-i18n="draw.stats_median"></span><b class="mono" id="stats-median">—</b></div>
+            <div class="stat-card"><span data-i18n="draw.stats_sd"></span><b class="mono" id="stats-sd">—</b></div>
+            <div class="stat-card"><span data-i18n="draw.stats_q1"></span><b class="mono" id="stats-q1">—</b></div>
+            <div class="stat-card"><span data-i18n="draw.stats_q3"></span><b class="mono" id="stats-q3">—</b></div>
+            <div class="stat-card"><span data-i18n="draw.stats_min"></span><b class="mono" id="stats-min">—</b></div>
+            <div class="stat-card"><span data-i18n="draw.stats_max"></span><b class="mono" id="stats-max">—</b></div>
+          </div>
+          <div class="draw-label" data-i18n="draw.stats_refs"></div>
+          <div class="draw-row stats-refs">
+            <label class="draw-check"><input type="checkbox" class="chart-ref" data-ref="mean"><span data-i18n="draw.stats_ref_mean"></span></label>
+            <label class="draw-check"><input type="checkbox" class="chart-ref" data-ref="median"><span data-i18n="draw.stats_ref_median"></span></label>
+            <label class="draw-check"><input type="checkbox" class="chart-ref" data-ref="min"><span data-i18n="draw.stats_ref_min"></span></label>
+            <label class="draw-check"><input type="checkbox" class="chart-ref" data-ref="max"><span data-i18n="draw.stats_ref_max"></span></label>
+            <label class="draw-check"><input type="checkbox" class="chart-ref" data-ref="custom"><span data-i18n="draw.stats_ref_custom"></span></label>
+            <input type="number" id="chart-ref-custom" class="draw-num" value="0" step="any" style="width:68px">
+          </div>
+          <div class="draw-row" id="chart-fit-row" hidden>
+            <label class="draw-check"><input type="checkbox" id="chart-fit-line" checked><span data-i18n="draw.stats_qqlabel"></span></label>
+          </div>
+        </div>
+          </div>
+          <!-- 历史 -->
+          <div class="v41-docker-page" data-docker-page="history">
+        <div class="draw-group" id="grp-edit" data-docker="history">
+          <div class="draw-label" data-i18n="draw.edit"></div>
+          <div class="btn-grid">
+            <button class="dbtn dbtn--sm" id="btn-undo" type="button" data-i18n="draw.undo"></button>
+            <button class="dbtn dbtn--sm" id="btn-redo" type="button" data-i18n="draw.redo"></button>
+            <button class="dbtn dbtn--sm" id="btn-duplicate" type="button" data-i18n="draw.duplicate"></button>
+            <button class="dbtn dbtn--sm" id="btn-copy" type="button" data-i18n="draw.copy"></button>
+            <button class="dbtn dbtn--sm" id="btn-cut" type="button" data-i18n="draw.cut"></button>
+            <button class="dbtn dbtn--sm" id="btn-paste" type="button" data-i18n="draw.paste"></button>
+            <button class="dbtn dbtn--sm" id="btn-z-top" type="button" data-i18n="draw.z_top"></button>
+            <button class="dbtn dbtn--sm" id="btn-z-up" type="button" data-i18n="draw.z_up"></button>
+            <button class="dbtn dbtn--sm" id="btn-z-down" type="button" data-i18n="draw.z_down"></button>
+            <button class="dbtn dbtn--sm" id="btn-z-bottom" type="button" data-i18n="draw.z_bottom"></button>
+            <button class="dbtn dbtn--sm dbtn--danger" id="btn-delete" type="button" data-i18n="draw.delete"></button>
+            <button class="dbtn dbtn--sm" id="btn-clear" type="button" data-i18n="draw.clear"></button>
+          </div>
+        </div>
+        <div class="draw-group" id="grp-history" data-docker="history">
+          <div class="draw-label" data-i18n="draw.history_title"></div>
+          <div class="v41-history-list" id="v41-history-list"></div>
+          <div class="draw-side-hint small dim" data-i18n="draw.shortcut_hint"></div>
+        </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+    <div class="draw-palette v41-palette" id="draw-palette">
+      <button class="v41-swatch-btn" id="v41-no-fill" type="button" title="No fill" data-i18n="draw.palette_no_fill"></button>
+      <button class="v41-swatch-btn" id="v41-no-stroke" type="button" title="No outline" data-i18n="draw.palette_no_stroke"></button>
+      <div class="v41-swatches" id="v41-swatches"></div>
+      <button class="v41-swatch-btn v54-pal-add" id="v54-palette-add" type="button" title="将当前填充/描边颜色加入自定义色板">＋</button>
+      <input type="color" class="v54-pal-pick" id="v54-palette-pick" value="#2563eb" title="选择颜色并加入自定义色板" aria-label="自定义色板颜色">
+      <span class="v41-palette-fg-bg">
+        <span class="v41-color-box v41-color-box--fg" id="v41-pal-fg-chip" title="Foreground"></span>
+        <span class="v41-color-box v41-color-box--bg" id="v41-pal-bg-chip" title="Background"></span>
+      </span>
+    </div>
+    <footer class="draw-status">
+      <span id="st-tool"></span>
+      <span id="st-page"></span>
+      <span id="st-layer"></span>
+      <span id="st-count"></span>
+      <span id="st-sel"></span>
+      <span class="grow"></span>
+      <span id="st-coord" class="mono"></span>
+      <span id="st-zoom" class="mono"></span>
+      <span id="st-msg" class="dim"></span>
+    </footer>
+  </div>
+  <div class="v50-float-host" id="v50-float-host"></div>
+  <div class="draw-size-tip" id="draw-size-tip" hidden></div>
+  <div class="v52-pagesetup" id="v52-pagesetup" hidden>
+    <div class="v52-pagesetup__panel" role="dialog" aria-label="页面设置">
+      <div class="v52-pagesetup__head"><b>页面设置</b><button class="dbtn dbtn--sm" id="v52-ps-close" type="button" title="关闭">×</button></div>
+      <div class="draw-row"><span class="draw-label">纸张预设</span>
+        <select id="v52-ps-preset" class="draw-sel">
+          <option value="a4">A4</option>
+          <option value="a3">A3</option>
+          <option value="a5">A5</option>
+          <option value="letter">Letter</option>
+          <option value="legal">Legal</option>
+          <option value="custom">自定义</option>
+        </select>
+      </div>
+      <div class="draw-row"><span class="draw-label">方向</span>
+        <select id="v52-ps-orient" class="draw-sel">
+          <option value="portrait">纵向</option>
+          <option value="landscape">横向</option>
+        </select>
+      </div>
+      <div class="draw-row"><span class="draw-label">单位</span>
+        <select id="v52-ps-unit" class="draw-sel">
+          <option value="px">px</option>
+          <option value="mm">mm</option>
+          <option value="in">in</option>
+        </select>
+      </div>
+      <div class="draw-row"><span class="draw-label">宽度</span><input id="v52-ps-w" class="draw-num" type="number" min="1" step="any" value="1600">
+        <span class="draw-label">高度</span><input id="v52-ps-h" class="draw-num" type="number" min="1" step="any" value="1000"></div>
+      <div class="draw-row"><span class="draw-label">背景色</span><input id="v52-ps-bg" class="draw-color" type="color" value="#ffffff">
+        <label class="draw-check"><input id="v52-ps-grid" type="checkbox" checked><span>显示网格</span></label></div>
+      <div class="v52-pagesetup__foot">
+        <button class="dbtn dbtn--sm" id="v52-ps-cancel" type="button">取消</button>
+        <button class="dbtn dbtn--sm dbtn--primary" id="v52-ps-apply" type="button">应用</button>
+      </div>
+    </div>
+  </div>
+  <script type="module" src="js/draw/draw.js"></script>
+</body>
+</html>

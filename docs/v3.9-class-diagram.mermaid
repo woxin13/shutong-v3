@@ -1,0 +1,147 @@
+classDiagram
+    class DrawShape {
+        +string type
+        +number x
+        +number y
+        +number w
+        +number h
+        +string stroke
+        +string fill
+        +Gradient gradient
+        +Shadow shadow
+        +number opacity
+        +number rotate
+        +string layerId
+        +string groupId
+    }
+    class Gradient {
+        +string from
+        +string to
+        +number angle
+    }
+    class Shadow {
+        +string color
+        +number blur
+        +number offsetX
+        +number offsetY
+    }
+    class DrawStyle {
+        +string stroke
+        +string fill
+        +number width
+        +Gradient gradient
+        +Shadow shadow
+    }
+    class DrawCanvas {
+        +drawShape(c, sh, hideText, transparent)
+        +drawScene(c, opts)
+        +renderOffscreen(scale, grid, transparent)
+        +buildSvg(grid, transparent)
+        +exportImage(ext)
+        +projectJson()
+    }
+    class GradientEndpoints {
+        +gradientEndpoints(sh) tuple
+        +shadowOf(sh) Shadow
+        +svgDefId(prefix, index, token) string
+    }
+    class SheetModel {
+        +Vec cells
+        +Vec styles
+        +Vec~ValidationRule~ validations
+        +Vec~CfRule~ cf_rules
+        +EditorFreeze freeze
+        +style_range(...) EditorPatch
+        +style_border(...) EditorPatch
+        +validation_add(rule) EditorPatch
+        +validation_clear(...) EditorPatch
+        +set_freeze(rows, cols) EditorPatch
+        +set_range_as_text(...) EditorPatch
+        +find_all(query, match_case) Vec
+    }
+    class CellStyle {
+        +bool bold
+        +bool italic
+        +string align
+        +string color
+        +string bg
+        +string numfmt
+        +Vec~bool~ borders
+        +string border_color
+        +string border_style
+    }
+    class ValidationRule {
+        +Vec~usize~ range
+        +string kind
+        +Vec~string~ items
+        +Option~f64~ min
+        +Option~f64~ max
+        +bool allow_blank
+        +string message
+    }
+    class EditorPatch {
+        +bool ok
+        +EditorErr error
+        +Vec~EditorCellChange~ changed
+        +usize n_edits
+        +usize undo_depth
+        +usize redo_depth
+        +EditorFreeze freeze
+        +Vec~CfRule~ cf_rules
+        +Vec~ValidationRule~ validations
+    }
+    class RawCommands {
+        +raw_style(...) EditorPatch
+        +raw_border(...) EditorPatch
+        +raw_validation_add(...) EditorPatch
+        +raw_validation_clear(...) EditorPatch
+        +raw_freeze(...) EditorPatch
+    }
+    class GridKit {
+        +FUNC_LIBRARY
+        +splitDelimited(text, opts) SplitResult
+        +parseCellRef(text) Ref
+        +detectGoTo(rowsData, kind, ctx) Range
+    }
+    class GridUI {
+        +openNumfmtMenu(anchorEl, ctx)
+        +openBorderMenu(anchorEl, ctx)
+        +openValidationMenu(anchorEl, ctx)
+        +openFreezeMenu(anchorEl, ctx)
+        +openSplitMenu(anchorEl, ctx)
+    }
+    class ResultEditor {
+        +openEditor()
+        +callPatch(cmd, args)
+        +reload()
+    }
+    class RawEditor {
+        +openRawEditor()
+        +patchCall(cmd, args)
+        +reload()
+        +rowNode(row)
+    }
+    class FormulaEvaluator {
+        +lex(src) Tokens
+        +parse_formula(src) SExpr
+        +eval_ast(ast, cr, cc, model) V
+        +cell_value(r, c, model) V
+    }
+
+    DrawShape o-- Gradient : optional
+    DrawShape o-- Shadow : optional
+    DrawStyle o-- Gradient
+    DrawStyle o-- Shadow
+    DrawCanvas ..> GradientEndpoints : uses
+    DrawCanvas ..> DrawShape : renders
+    DrawShape ..> SheetModel : separate module
+    SheetModel o-- CellStyle
+    SheetModel o-- ValidationRule
+    SheetModel o-- EditorPatch : produces
+    RawCommands ..> SheetModel : raw_edit
+    RawCommands ..> EditorPatch : returns
+    GridUI ..> GridKit : uses pure helpers
+    ResultEditor ..> GridUI : ctx.cmd=editor_*
+    RawEditor ..> GridUI : ctx.cmd=raw_*
+    GridUI ..> RawCommands : calls via ctx.patchCall
+    FormulaEvaluator ..> SheetModel : reads cells

@@ -1,0 +1,77 @@
+sequenceDiagram
+    autonumber
+    actor U as 用户
+    participant CFM as CfManager (gridui.js)
+    participant GK as GridKit (transposeBlock/parseCellRef)
+    participant FT as FormulaTrace (gridui.js)
+    participant ED as editor.js / raw_editor.js
+    participant PB as PropertyBar / StatusBar (draw.js)
+    participant SD as ShortcutDialog
+    participant T as Tauri backend
+    participant SM as SheetModel
+
+    %% ============ 场景1：F1 raw CF 单条管理 ============
+    rect rgb(235,245,255)
+    Note over U,SM: 场景1 F1 raw CF 单条删除/优先级（U1-U6）
+    U->>ED: raw 抽屉「管理规则…」
+    ED->>CFM: openCfManager(anchor, {mode:'raw', cmdPrefix:'raw'})
+    CFM-->>U: 每条规则显示序号 + 删除/上移/下移
+    U->>CFM: 点「删除此规则」/「上移」
+    CFM->>T: call('raw_cf_remove'/'raw_cf_move', {id,dir})
+    T->>SM: g.raw_edit.cf_remove_by_id / cf_move → finish()
+    SM-->>T: EditorPatch{cf_rules, cf_removed}
+    T-->>ED: applyPatchResult + 一步撤销 + 刷新 __rawEditor.cfRules
+    end
+
+    %% ============ 场景2：F2 粘贴转置 ============
+    rect rgb(240,255,240)
+    Note over U,SM: 场景2 F2 粘贴转置（U7-U10）
+    U->>ED: 开始→剪贴板→「转置粘贴」
+    ED->>GK: transposeBlock(block)
+    GK-->>ED: 转置后二维数组（2×3 → 3×2）
+    ED->>T: call('editor_set_range'/'raw_set_range', {row,col,block})
+    T->>SM: set_range
+    SM-->>T: EditorPatch
+    T-->>ED: 选中转置后区域；一步撤销
+    Note right of ED: 粘贴浮层仍保持 keep,values,formulas,formats 四模式
+    end
+
+    %% ============ 场景3：F3 公式审核 ============
+    rect rgb(255,250,235)
+    Note over U,ED: 场景3 F3 追踪引用单元格（U11-U16）
+    U->>ED: 活动格 D1 (=SUM(A1:B3)) →「追踪引用单元格」
+    ED->>FT: tracePrecedents(rowsData, active)
+    FT->>GK: parseCellRef / 展开 A1:B3
+    GK-->>FT: 引用坐标列表
+    FT-->>ED: {refs, count, cells}
+    ED->>ED: paintTraceLayer() 蓝色高亮 + 连接线；面板列引用地址与命中数
+    Note right of ED: 纯前端只读视图态，不调用后端求值、不产生撤销
+    U->>ED: 「清除追踪」/ Esc / 再点一次
+    ED->>ED: 清除高亮层，选区与内容不变
+    end
+
+    %% ============ 场景4：F4 属性栏与状态栏 ============
+    rect rgb(245,240,255)
+    Note over U,PB: 场景4 F4 状态栏与属性栏上下文（U17-U22）
+    U->>PB: 切换工具为 text / 选中 chart
+    PB->>PB: syncPropertyBar() 追加 .v44-context-extra
+    PB->>PB: updateStatus() 刷新页面/图层/对象/选中/坐标/缩放
+    PB-->>U: __draw.statusInfo / propertyContext 同步
+    Note right of PB: 全部 #draw-prop-* id 保留；DOCKER_TABS 仍为 10
+    end
+
+    %% ============ 场景5：F5 快捷键映射表 ============
+    rect rgb(235,255,250)
+    Note over U,SD: 场景5 F5 只读可搜索快捷键表（U23-U26）
+    U->>SD: 绘图「帮助→快捷键」/ 抽屉「视图→快捷键」
+    SD->>SD: 单一真源读取 TOOL_SHORTCUT + 编辑快捷键表
+    SD-->>U: 分类模态，支持搜索与 EN 切换；Esc 关闭
+    Note right of SD: 无自定义重映射、不写 prefs/.stproj/.sdraw
+    end
+
+    %% ============ 场景6：回归 ============
+    rect rgb(240,240,240)
+    Note over U,T: 场景6 U27-U30 兼容与回归
+    U->>T: qa_v43 19/19 + qa_v42 20/20 + qa_v41 25/25 + qa_v40 24/24 + qa_v39 76/76
+    T-->>U: 全绿；10 页签/7 选项卡/4 粘贴模式不变；.sdraw v2 零新字段
+    end

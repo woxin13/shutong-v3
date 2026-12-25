@@ -1,0 +1,253 @@
+classDiagram
+    %% ===== 绘图：纯前端状态与渲染 =====
+    class DrawShape {
+        +type: string
+        +x: number
+        +y: number
+        +w: number
+        +h: number
+        +rotate: number
+        +skewX: number
+        +skewY: number
+        +layerId: string
+        +groupId: string
+        +n: number
+        +inner: number
+        +points: Array
+        +nodes: Array
+        +closed: boolean
+        +stroke: string
+        +fill: string
+        +width: number
+        +opacity: number
+    }
+    class DrawNode {
+        +x: number
+        +y: number
+        +type: string
+        +in: Array
+        +out: Array
+    }
+    class Layer {
+        +id: string
+        +name: string
+        +visible: boolean
+        +locked: boolean
+    }
+    class DrawHistory {
+        +shapes: Array
+        +layers: Array
+        +activeLayer: string
+        +nextGroup: number
+    }
+    class DrawGeometry {
+        +boxOf(sh): Box
+        +unionBox(boxes): Box
+        +polygonPoints(sh): Array
+        +pathFromNodes(ctx, sh): void
+        +transformAttr(sh): string
+        +applyCanvasTransform(c, sh): void
+        +scaleShapeToBox(sh, oldBox, newBox): void
+    }
+    class DrawRenderer {
+        +drawShape(c, sh): void
+        +drawOverlay(c, opts): void
+        +drawScene(c, opts): void
+        +buildSvg(grid, transparent): string
+        +renderOffscreen(scale, grid, transparent): Canvas
+    }
+    class DrawController {
+        +shapes: Array
+        +selection: Array
+        +layers: Array
+        +activeLayer: string
+        +tool: string
+        +undoStack: Array
+        +redoStack: Array
+        +snapshot(): string
+        +restoreSnapshot(str): void
+        +commitHistory(before): void
+        +setTool(name): void
+        +setParam(key, value): void
+        +applyTransform(fn): void
+        +alignSelection(kind): void
+        +distributeSelection(axis): void
+        +groupSelection(): void
+        +ungroupSelection(): void
+        +addLayer(): void
+        +deleteLayer(id): void
+        +enterNodeMode(sh): void
+        +projectJson(): string
+    }
+
+    %% ===== 表格：Rust 数据模型 =====
+    class CellStyle {
+        +bold: bool
+        +italic: bool
+        +align: string
+        +color: string
+        +bg: string
+        +numfmt: string
+        +borders: bool[4]
+        +border_color: string
+        +border_style: string
+    }
+    class ValidationRule {
+        +range: usize[4]
+        +kind: string
+        +items: StringVec
+        +min: f64Option
+        +max: f64Option
+        +allow_blank: bool
+        +message: string
+    }
+    class EditorFreeze {
+        +rows: usize
+        +cols: usize
+    }
+    class CfRule {
+        +id: u32
+        +kind: string
+        +range: usize[4]
+        +op: string
+        +v1: f64Option
+        +v2: f64Option
+        +color: string
+        +colors: StringVec
+    }
+    class EditorRow {
+        +r: usize
+        +cells: StringVec
+        +marks: U8Vec
+        +raws: StringOptVec
+        +styles: CellStyleVec
+    }
+    class EditorPage {
+        +offset: usize
+        +total: usize
+        +rows: EditorRowVec
+        +cols: StringVec
+        +merges: RangeVec
+        +freeze: EditorFreeze
+        +cf_rules: CfRuleVec
+        +validations: ValidationRuleVec
+    }
+    class EditorPatch {
+        +ok: bool
+        +error: EditorErr
+        +changed: ChangeVec
+        +n_edits: usize
+        +undo_depth: usize
+        +redo_depth: usize
+        +freeze: EditorFreeze
+        +cf_rules: CfRuleVec
+        +validations: ValidationRuleVec
+        +validations_removed: usize
+    }
+    class Snapshot {
+        +cells: CellMatrix
+        +marks: U8Matrix
+        +raws: StringOptMatrix
+        +styles: CellStyleMatrix
+        +merges: RangeVec
+        +freeze: EditorFreeze
+        +cf_rules: CfRuleVec
+        +validations: ValidationRuleVec
+    }
+    class SheetModel {
+        +cells: CellMatrix
+        +styles: CellStyleMatrix
+        +merges: RangeVec
+        +freeze: EditorFreeze
+        +cf_rules: CfRuleVec
+        +validations: ValidationRuleVec
+        +snapshot(): Snapshot
+        +restore(s): void
+        +assign_cell(r, c, text): Result
+        +validate_text(r, c, text): Result
+        +style_range(r0, c0, r1, c1, patch): EditorPatch
+        +style_border(r0, c0, r1, c1, edges, color, style): EditorPatch
+        +validation_add(rule): EditorPatch
+        +validation_clear(rect): EditorPatch
+        +set_range_shift(r0, c0, block, src): EditorPatch
+        +fill(src, dst, mode): EditorPatch
+        +patch_ok(selection, cleared): EditorPatch
+        +patch_err(selection, message, pos): EditorPatch
+        +finish(before, selection, cleared): EditorPatch
+    }
+    class EditorCommands {
+        +editor_border(...): AppResult
+        +editor_validation_add(...): AppResult
+        +editor_validation_clear(...): AppResult
+    }
+
+    %% ===== 表格：前端共享模块与编辑器 =====
+    class GridKit {
+        +FUNC_LIBRARY: Array
+        +NUMFMT_PRESETS: Array
+        +parseCellRef(text): Range
+        +colLetter(i): string
+        +isValidNumfmt(fmt): bool
+        +matchFilters(txt, rule): bool
+        +visibleRowNumbers(rowsData, filters): Array
+        +detectGoTo(rowsData, kind, ctx): Range
+        +inRange(r, c, range): bool
+    }
+    class EditorFrontend {
+        +filters: Map
+        +freeze: EditorFreeze
+        +cfRules: Array
+        +cfView: Map
+        +validations: Array
+        +sel: Range
+        +active: Cell
+        +nameBox: Input
+        +applyPatchResult(pt): bool
+        +patchCall(cmd, args): bool
+        +paintHead(): void
+        +paintWindow(): void
+        +paintSelection(): void
+        +selectionTSV(): string
+        +openNumfmtPanel(): void
+        +openBorderPanel(): void
+        +openValidationModal(): void
+        +openFuncPanel(): void
+        +openGoToModal(): void
+    }
+    class RawEditorFrontend {
+        +filters: Map
+        +sel: Range
+        +nameBox: Input
+        +applyPatchResult(pt): bool
+        +paintWindow(): void
+        +openFuncPanel(): void
+        +openGoToModal(): void
+    }
+
+    %% ===== 关系 =====
+    DrawShape "1" *-- "0..1" DrawNode : nodes
+    DrawShape "0..*" -- "1" Layer : layerId
+    DrawShape "0..*" -- "0..1" DrawShape : groupId 扁平分组
+    DrawController "1" *-- "0..*" DrawShape
+    DrawController "1" *-- "0..*" Layer
+    DrawController "1" *-- "2" DrawHistory : undo/redo
+    DrawController --> DrawGeometry : 使用
+    DrawController --> DrawRenderer : 驱动
+    DrawRenderer ..> DrawShape : 渲染
+    DrawGeometry ..> DrawShape : 派生几何
+
+    SheetModel "1" *-- "0..*" CellStyle
+    SheetModel "1" *-- "0..*" ValidationRule
+    SheetModel "1" *-- "0..*" CfRule
+    SheetModel "1" --> "1" EditorFreeze
+    SheetModel ..> Snapshot : 生成/恢复
+    SheetModel ..> EditorPage : 生成
+    SheetModel ..> EditorPatch : 生成
+    EditorPage "1" *-- "0..*" EditorRow
+    EditorRow "1" *-- "0..*" CellStyle
+    EditorCommands --> SheetModel : 调用
+    EditorFrontend ..> EditorPatch : 消费
+    EditorFrontend ..> EditorPage : 消费
+    EditorFrontend --> GridKit : 复用纯函数
+    RawEditorFrontend --> GridKit : 复用纯函数
+    EditorFrontend ..> EditorCommands : invoke

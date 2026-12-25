@@ -1,0 +1,247 @@
+classDiagram
+    %% ============ Rust 后端：共享数据模型（src/model.rs） ============
+    class ChartRequest {
+        +String kind
+        +String source
+        +Option~String~ variable
+        +Option~String~ x_variable
+        +Option~String~ column
+        +Option~usize~ bins
+        +Option~bool~ kde
+        +Option~bool~ cumulative
+        +Option~String~ sort
+        +Option~usize~ top_n
+        +Option~String~ palette
+        +Option~bool~ log_x
+        +Option~bool~ log_y
+        +Vec refs
+        +Vec series_filter
+        +Option~String~ metric
+        +Vec values
+    }
+
+    class ChartData {
+        +String kind
+        +String title_key
+        +String subtitle
+        +ChartAxis x
+        +ChartAxis y
+        +Vec categories
+        +Vec~ChartSeries~ series
+        +Vec matrix
+        +Vec~ChartRef~ refs
+        +Value meta
+        +Vec~KeyMsg~ notes
+    }
+
+    class ChartAxis {
+        +String label
+        +String kind
+        +Option~f64~ min
+        +Option~f64~ max
+        +bool log
+        +Vec ticks
+    }
+
+    class ChartSeries {
+        +String name
+        +String kind
+        +Vec~f64~ values
+        +Option~String~ axis
+        +usize color_index
+        +Option~Value~ extra
+    }
+
+    class ChartRef {
+        +String kind
+        +f64 value
+        +String label
+    }
+
+    class ChartRefReq {
+        +String kind
+        +Option~f64~ value
+        +Option~String~ label
+    }
+
+    class ChartStats {
+        +usize n
+        +f64 mean
+        +f64 median
+        +f64 sd
+        +f64 q1
+        +f64 q3
+        +f64 min
+        +f64 max
+    }
+
+    class ChartSourceMeta {
+        +bool hasResult
+        +Vec~String~ resultVariables
+        +Vec~String~ columns
+        +String defaultVariable
+    }
+
+    %% ============ Rust 后端：命令与计算（src/cmd.rs / chart.rs / mathx.rs） ============
+    class ChartCommands {
+        +chart_data(state, req) ChartData
+        +chart_source_meta(state) ChartSourceMeta
+        +chart_catalog() ChartCatalog
+    }
+
+    class ChartEngine {
+        +chart_data(inner, req) ChartData
+        +sample_of(inner, variable) tuple
+        +column_samples(inner, column, variable) tuple
+        +fetch_samples(inner, req) tuple
+        +refs_for(samples, reqs, inner) Vec~ChartRef~
+        +empty_chart(kind, msg) ChartData
+        +inject_stats(meta, values) void
+    }
+
+    class MathX {
+        +mean(x) f64
+        +variance(x, ddof) f64
+        +std_dev(x, ddof) f64
+        +quantile_sorted(sorted, p) f64
+        +norm_cdf(x) f64
+        +norm_pdf(x) f64
+        +norm_ppf(p) f64
+    }
+
+    class AppInner {
+        +Option~RunResult~ result
+        +Vec~Dataset~ datasets
+        +active_dataset() Dataset
+    }
+
+    class RunResult {
+        +Vec~String~ variables
+        +Vec~tuple~ samples
+        +Vec~tuple~ outputs
+    }
+
+    %% ============ 前端：绘图对象模型（ui/js/draw/draw.js） ============
+    class ChartShape {
+        +String type
+        +Number x
+        +Number y
+        +Number w
+        +Number h
+        +String name
+        +Number opacity
+        +String layerId
+        +Number groupId
+        +Number rotate
+        +Number skewX
+        +Number skewY
+        +ChartSpec chart
+        +ChartData data
+        +ChartRenderOpts opts
+        +String thumb
+        +Number rev
+    }
+
+    class ChartSpec {
+        +String kind
+        +String source
+        +String variable
+        +String column
+        +Number bins
+        +bool kde
+        +bool cumulative
+        +Vec~ChartRefReq~ refs
+        +String palette
+    }
+
+    class ChartRenderOpts {
+        +Vec~String~ colors
+        +Figure figure
+        +Object themeSnap
+    }
+
+    class Figure {
+        +String title
+        +String subtitle
+        +bool showLegend
+        +Vec~Object~ legend
+    }
+
+    %% ============ 前端：渲染模块（ui/js/charts/render.js，只读复用） ============
+    class ChartRender {
+        +drawChart(p, W, H, data, opt, prog, hover) Layout
+        +chartToCanvas(data, opt, cfg) HTMLCanvasElement
+        +getTheme() Object
+        +fmtValue(v) String
+        +ChartView
+    }
+
+    class ChartView {
+        +HTMLCanvasElement canvas
+        +ChartData data
+        +setData(data, opt) void
+        +exportSVG(cfg) String
+        +exportImage(cfg) String
+    }
+
+    class SvgCtx {
+        +Number w
+        +Number h
+        +String bg
+        +finish() String
+    }
+
+    %% ============ 前端：绘图窗口状态机（draw.js） ============
+    class DrawBoard {
+        -Vec~Object~ shapes
+        -Vec~Object~ selection
+        -Map imageCache
+        -Map chartCanvasCache
+        +boxOf(sh) Box
+        +hitShape(sh, x, y) bool
+        +drawShape(c, sh) void
+        +drawScene(c, opts) void
+        +buildSvg(grid, transparent) String
+        +renderOffscreen(scale, grid, transparent) Canvas
+        +projectJson() String
+        +openProject() void
+        +insertChart(spec, data) ChartShape
+        +refreshChart(sh) void
+        +snapshot() String
+        +exportImage(ext) void
+    }
+
+    class CsvParser {
+        +splitDelimited(text, opts) Vec
+        +parseNumbers(text, colIdx) Vec~f64~
+        +MAX_POINTS int
+    }
+
+    %% ============ 关系 ============
+    ChartRequest "1" --> "*" ChartRefReq : refs
+    ChartRequest ..> ChartSourceMeta : source 选项来自
+    ChartData "1" --> "1" ChartAxis : x/y
+    ChartData "1" --> "*" ChartSeries : series
+    ChartData "1" --> "*" ChartRef : refs
+    ChartData ..> ChartStats : meta.stats (可选内嵌)
+    ChartSeries "0..1" --> "1" Value : extra
+
+    ChartCommands ..> ChartEngine : 委托
+    ChartCommands --> ChartSourceMeta : 返回
+    ChartCommands --> ChartData : 返回
+    ChartEngine ..> MathX : 复用统计纯函数
+    ChartEngine --> AppInner : 读共享状态
+    AppInner "1" --> "0..1" RunResult : result
+    ChartEngine ..> ChartRequest : 读 values 优先
+
+    ChartShape "1" --> "1" ChartSpec : chart
+    ChartShape "1" --> "1" ChartData : data (自包含)
+    ChartShape "1" --> "1" ChartRenderOpts : opts
+    ChartRenderOpts "1" --> "1" Figure : figure
+    ChartShape ..> ChartRender : 渲染时调用
+
+    DrawBoard "1" --> "*" ChartShape : shapes 中的 chart 对象
+    DrawBoard ..> CsvParser : CSV 导入
+    DrawBoard ..> ChartRender : chartToCanvas 单源
+    DrawBoard ..> ChartCommands : invoke
+    ChartRender ..> SvgCtx : SVG 导出

@@ -1,0 +1,95 @@
+classDiagram
+    %% ============ Excel 后端薄命令（src/cmd.rs / sheet.rs） ============
+    class CfCommands {
+        +raw_cf_remove(state, id) EditorPatch
+        +raw_cf_move(state, id, dir) EditorPatch
+        +editor_cf_remove(state, id) EditorPatch
+        +editor_cf_move(state, id, dir) EditorPatch
+    }
+
+    class SheetModel {
+        +Vec~Object~ cf_rules
+        +cf_remove_by_id(id) EditorPatch
+        +cf_move(id, dir) EditorPatch
+        +finish(before, sel, ...) EditorPatch
+    }
+
+    %% ============ Excel 共享层（gridkit.js / gridui.js） ============
+    class GridKit {
+        +transposeBlock(block) Vec~Array~
+        +parseCellRef(text) Object
+        +colLetter(i) String
+    }
+
+    class FormulaTrace {
+        +extractRefs(formulaText) Vec~String~
+        +expandRef(refText) Vec~Object~
+        +tracePrecedents(rowsData, active) Object
+        +paintTraceLayer(layer, trace) void
+    }
+
+    class CfManager {
+        +openCfManager(anchorEl, ctx) void
+        +paint(current) void
+    }
+
+    class ShortcutDialog {
+        +SHORTCUT_GROUPS Vec~Object~
+        +openShortcutModal(ctx, search) void
+    }
+
+    class GridCtx {
+        +String mode
+        +String cmdPrefix
+        +Function patchCall
+        +Function getRowsData
+        +Function getSel
+    }
+
+    class EditorDrawer {
+        +openEditor() void
+        +doTransposePaste() void
+        +toggleTrace() void
+    }
+
+    class RawDrawer {
+        +openRawEditor() void
+        +doTransposePaste() void
+        +toggleTrace() void
+    }
+
+    %% ============ CorelDRAW 侧（draw.js） ============
+    class StatusBar {
+        +updateStatus() void
+        +statusInfo Object
+    }
+
+    class PropertyBar {
+        +syncPropertyBar() void
+        +propertyContext Object
+    }
+
+    class DrawState {
+        -Vec~Object~ shapes
+        -Vec~Object~ selection
+        -String activeLayer
+        -String tool
+        -Number zoom
+        -Object TOOL_SHORTCUT
+    }
+
+    %% ============ 关系 ============
+    EditorDrawer --> GridKit : transposeBlock
+    RawDrawer --> GridKit : transposeBlock
+    EditorDrawer --> FormulaTrace : trace
+    RawDrawer --> FormulaTrace : trace
+    EditorDrawer --> CfManager
+    RawDrawer --> CfManager
+    EditorDrawer --> ShortcutDialog
+    RawDrawer --> ShortcutDialog
+    CfManager --> GridCtx
+    CfManager ..> CfCommands : prefix_cf_move/remove
+    CfCommands --> SheetModel : 薄封装
+    FormulaTrace --> GridKit : parseCellRef
+    DrawState --> StatusBar
+    DrawState --> PropertyBar

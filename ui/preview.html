@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh" data-theme="ink" data-lang="zh" data-reduced="0">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>数统 V3.0 · preview</title>
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/reset.css">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/components.css">
+  <link rel="stylesheet" href="css/shell.css">
+  <link rel="stylesheet" href="css/pages.css">
+  <link rel="stylesheet" href="css/charts.css">
+</head>
+<body>
+  <div class="ambient" aria-hidden="true"></div>
+  <div id="app" class="shell">
+    <header class="topbar" id="topbar">
+      <div class="topbar__brand">
+        <span id="brand-slot"></span>
+        <span data-i18n="app.name">数统</span>
+        <span class="brand__ver" data-i18n="app.ver">V3</span>
+      </div>
+      <span class="divider-v"></span>
+      <div class="topbar__project">
+        <span class="proj-name" id="proj-name">未命名项目</span>
+        <span class="dirty-dot" title="未保存"></span>
+      </div>
+      <span class="divider-v"></span>
+      <span class="pill pill--state" id="state-pill" data-state="ready"><i class="dot"></i><span id="state-text">就绪</span></span>
+      <div class="topbar__spacer"></div>
+      <div id="lang-switch"></div>
+      <button class="icon-btn" id="theme-toggle" type="button"></button>
+      <button class="btn btn--ghost" id="btn-studio" type="button"></button>
+      <button class="btn btn--primary" id="btn-run" type="button"></button>
+      <div class="winctrl">
+        <button class="winctrl__btn" data-win="min" type="button" aria-label="Minimize"></button>
+        <button class="winctrl__btn" data-win="max" type="button" aria-label="Maximize"></button>
+        <button class="winctrl__btn" data-win="close" type="button" aria-label="Close"></button>
+      </div>
+    </header>
+    <div class="runbar" id="runbar" hidden><div class="runbar__fill"></div></div>
+    <div class="body">
+      <nav class="sidebar" id="sidebar" aria-label="Workflow">
+        <div class="sidebar__cap" data-i18n="nav.flow">工作流</div>
+        <button class="nav-item" data-page="data" type="button"><span class="nav-item__ico" data-ico="table"></span><span class="nav-item__label" data-i18n="nav.data">数据</span><span class="nav-item__num">01</span></button>
+        <button class="nav-item" data-page="config" type="button"><span class="nav-item__ico" data-ico="sliders"></span><span class="nav-item__label" data-i18n="nav.config">数据配置</span><span class="nav-item__num">02</span></button>
+        <button class="nav-item" data-page="model" type="button"><span class="nav-item__ico" data-ico="model"></span><span class="nav-item__label" data-i18n="nav.model">模型与算法</span><span class="nav-item__num">03</span></button>
+        <button class="nav-item" data-page="params" type="button"><span class="nav-item__ico" data-ico="params"></span><span class="nav-item__label" data-i18n="nav.params">参数与指标</span><span class="nav-item__num">04</span></button>
+        <button class="nav-item" data-page="results" type="button"><span class="nav-item__ico" data-ico="results"></span><span class="nav-item__label" data-i18n="nav.results">结果与导出</span><span class="nav-item__num">05</span></button>
+        <div class="sidebar__foot">
+          <button class="side-btn" id="btn-collapse" type="button"><span data-ico="collapse"></span><span data-i18n="nav.collapse">收起侧栏</span></button>
+        </div>
+      </nav>
+      <main class="content" id="content"></main>
+    </div>
+    <footer class="statusbar" id="statusbar">
+      <span class="sb-item" id="sb-mode"></span>
+      <span class="sb-item" id="sb-left">就绪</span>
+      <span class="sb-spacer"></span>
+      <span class="sb-item" id="sb-mem"></span>
+      <span class="sb-item" id="sb-right">v3.9.0 · Aurora</span>
+    </footer>
+    <div class="layer-root" id="layers"></div>
+  </div>
+  <script type="module" src="js/preview-boot.js"></script>
+</body>
+</html>

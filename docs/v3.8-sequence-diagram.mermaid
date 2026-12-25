@@ -1,0 +1,109 @@
+sequenceDiagram
+    autonumber
+    actor U as 用户
+    participant D as draw.js
+    participant C as Canvas / SVG
+    participant E as editor.js
+    participant K as gridkit.js
+    participant M as SheetModel
+    participant CMD as cmd.rs
+
+    Note over U,C: D1 参数化形状
+    U->>D: 选「星形」并设置 n=5, r=0.45 (快捷键 S)
+    U->>D: 画布拖拽 200×120
+    D->>D: before=snapshot() → newShapeAt() → updateDrawShape()
+    D->>D: commitHistory(before)
+    D->>C: drawScene() → drawShape() → polygonPoints()
+    U->>D: 保存工程
+    D->>D: projectJson() = {format, version:2, shapes, layers}
+    Note right of D: 星形输出 2n 顶点；旧版忽略 n/inner
+
+    Note over U,C: D2 变换 + D5 图层过滤
+    U->>D: 变换面板 rotate=45, skewX=20
+    D->>D: before=snapshot(); applyTransform(); commitHistory(before)
+    D->>C: drawShape() → applyCanvasTransform(c, sh)
+    D->>C: buildSvg() → transformAttr(sh)
+    D->>C: drawOverlay() 仍用 boxOf(sh) 未变换框
+    U->>D: 隐藏图层 2
+    D->>D: commitHistory(before); visibleShapes() 过滤
+    D->>C: drawScene()/buildSvg()/renderOffscreen() 均无该层对象
+
+    Note over U,C: D4 组合缩放
+    U->>D: 多选 2 对象 → Ctrl+G
+    D->>D: 赋同 groupId=gN；若已有 groupId 则 flash 拒绝
+    U->>D: 拖动组缩放手柄
+    D->>D: action=resize-group → scaleShapeToBox(成员)
+    D->>D: 同步 path.points / nodes.in-out / text.size
+    D->>C: redraw()
+
+    Note over U,C: D6 节点编辑
+    U->>D: 选 path → 「节点编辑」(N)
+    D->>D: enterNodeMode(primary()) → ensureNodes()
+    U->>D: Alt+点击线段 / 拖动节点 / 切平滑
+    D->>D: nodes 更新 → syncPoints() → commitHistory(before)
+    D->>C: drawShape() → pathFromNodes() → bezierCurveTo / quadraticCurveTo
+    D->>C: buildSvg() → <path d="M… C… Q…">
+
+    Note over U,M: T1 筛选（纯前端）
+    U->>E: 表头筛选 → 勾选值 / 条件 → 确定
+    E->>K: visibleRowNumbers(rowsData, filters)
+    K->>K: matchFilters(cellText, rule)，多列 AND
+    K-->>E: 原始行号列表
+    E->>E: paintWindow() 只渲染可见行，data-r 保持原值
+    U->>E: Ctrl+C
+    E->>E: selectionTSV() 跳过隐藏行
+    Note right of E: editor_page 数据不变；不持久化
+
+    Note over U,M: T2 数字格式（沿用 editor_style）
+    U->>E: 选区设置 ¥#,##0.00
+    E->>E: isValidNumfmt() 前端预校验
+    E->>CMD: editor_style({numfmt:'¥#,##0.00'})
+    CMD->>M: style_range()
+    M->>M: validate_numfmt() → 写 CellStyle → finish(before)
+    M-->>CMD: EditorPatch{ok:true, undo_depth+1, validations}
+    CMD-->>E: EditorPatch
+    E->>E: applyPatchResult() → reload() → paintWindow()
+
+    Note over U,M: T3 边框（新命令）
+    U->>E: 边框面板 → 外框 / 虚线 / 颜色
+    E->>CMD: editor_border(r0,c0,r1,c1,'outer',color,'dashed')
+    CMD->>CMD: 校验 edges/style 白名单
+    CMD->>M: style_border()
+    M->>M: 合并区可视矩形外周赋边；内部格清边
+    M->>M: finish(before)
+    M-->>CMD: EditorPatch
+    CMD-->>E: EditorPatch
+    E->>E: 渲染 top+left，区域末行/末列补 bottom/right
+
+    Note over U,M: T4 数据验证（原子回滚）
+    U->>E: 数据验证 → 下拉列表 甲,乙,丙
+    E->>CMD: editor_validation_add(range, kind:'list', items, …)
+    CMD->>M: validation_add(rule) → finish(before)
+    M-->>CMD: EditorPatch{validations:[…]}
+    CMD-->>E: EditorPatch → 单元格出现下拉箭头
+    U->>E: 粘贴 2×2，其中一格为「丁」
+    E->>CMD: editor_set_range(block)
+    CMD->>M: set_range_shift()
+    M->>M: assign_cell() → validate_text() 失败
+    M->>M: restore(before) 整批回滚
+    M-->>CMD: patch_err(ok:false, error.message, validations 回显)
+    CMD-->>E: EditorPatch
+    E->>E: toast 首个错误；不 reload；undo_depth 不变
+
+    Note over U,M: T5 函数库（纯前端）
+    U->>E: 点击「函数库」→ COUNTIF
+    E->>K: FUNC_LIBRARY 查询签名与示例
+    K-->>E: {sig, ex}
+    E->>E: 公式栏插入 =COUNTIF(…) 并选中首参数
+    Note right of E: 面板开关不进撤销栈；无 VLOOKUP
+
+    Note over U,M: T6 名称框 / F5 定位（纯前端）
+    U->>E: 名称框输入 C3:E8 回车
+    E->>K: parseCellRef('C3:E8')
+    K-->>E: {r0:3,c0:3,r1:8,c1:5}
+    E->>E: 夹取超界 → sel 跳转 → ensureVisible()
+    U->>E: F5 → 定位「公式」
+    E->>K: detectGoTo(rowsData,'formula',{marks})
+    K-->>E: {r0,c0,r1,c1,count}
+    E->>E: sel=最小外接矩形；状态栏显示命中数
+    Note right of E: 按原始行号，不受筛选影响；不产生撤销记录

@@ -1,0 +1,95 @@
+classDiagram
+    %% ============ M4 布尔运算（ui/js/draw/boolean.js） ============
+    class Polygon {
+        +Vec~Point~ pts
+        +area() Number
+        +isSimple() bool
+        +normalizeCCW() void
+    }
+
+    class BooleanEngine {
+        +shapeToPolygon(sh) Polygon
+        +greinerHormann(a, b, op) Polygon
+        +detectDegenerate(a, b) String
+        +polygonToPath(poly, style) Object
+        +booleanOp(kind, a, b) Object
+    }
+
+    %% ============ M5 文本沿路径 ============
+    class PathSampler {
+        +samplePath(nodes, step) Vec~Point~
+        +cumulativeArc(samples) Vec~Number~
+        +pointAndTangentAt(samples, cum, s) Object
+    }
+
+    class TextOnPathEngine {
+        -Map offscreenCache
+        +textPathImageFor(sh) Object
+        +textPathKey(sh) String
+        +layoutChars(sh, sampler) Vec~Object~
+    }
+
+    class TextOnPathShape {
+        +String type
+        +String text
+        +Vec~Object~ nodes
+        +Object textPath
+    }
+
+    %% ============ M6 工作簿壳层 ============
+    class WorkbookModel {
+        +Vec~SheetModel~ sheets
+        +Vec~String~ names
+        +Number active
+        +add(name) Number
+        +remove(idx) void
+        +rename(idx, name) void
+        +switch(idx) void
+    }
+
+    class SheetModel {
+        +Vec~String~ cols
+        +Number rows
+        +Vec~Object~ cells
+        +Vec~Object~ undo
+        +Vec~Object~ redo
+        +Vec~Object~ cf_rules
+    }
+
+    class AppInner {
+        +WorkbookModel workbook
+        +Option~SheetModel~ edit
+        +Option~SheetModel~ raw_edit
+    }
+
+    class SheetCommands {
+        +sheet_add(name) WorkbookView
+        +sheet_remove(idx) WorkbookView
+        +sheet_rename(idx, name) WorkbookView
+        +sheet_switch(idx) WorkbookView
+    }
+
+    class FormulaEval {
+        +parse_formula(src) SExpr
+        +eval_ast(ast, cr, cc, wb, cache, visiting) V
+        +cell_value(sheet, r, c, wb, cache, visiting) V
+    }
+
+    class PivotEngine {
+        +buildPivot(rows, cols, spec) Object
+        +aggregate(values, op) Number
+        +refresh(source) Object
+    }
+
+    %% ============ 关系 ============
+    BooleanEngine --> Polygon : 离散与规范化
+    BooleanEngine --> Shape : 输出 type path
+    TextOnPathEngine --> PathSampler : 弧长采样
+    TextOnPathEngine --> TextOnPathShape : 渲染
+    TextOnPathEngine ..> FilterEngine : 统一 offscreenCache
+    AppInner "1" --> "1" WorkbookModel
+    WorkbookModel "1" --> "*" SheetModel : sheets
+    AppInner ..> SheetModel : edit/raw_edit 快捷指针
+    SheetCommands --> WorkbookModel
+    FormulaEval --> WorkbookModel : 跨表引用与循环防护
+    PivotEngine --> SheetModel : 只读聚合

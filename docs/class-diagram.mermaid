@@ -1,0 +1,225 @@
+classDiagram
+    direction LR
+
+    class AppState {
+      +Mutex~AppInner~ inner
+      +Arc~AtomicBool~ cancel
+      +Arc~AtomicBool~ running
+    }
+    class AppInner {
+      +BTreeMap~String,Dataset~ datasets
+      +Option~String~ active_dataset
+      +BTreeMap~String,ColumnProfile~ columns
+      +ModelState model
+      +ParamsState params
+      +Option~RunResult~ result
+      +Option~SheetModel~ edit
+      +FitCache fit_cache
+      +BTreeMap~String,Value~ algorithm_memory
+      +Option~ProjectDoc~ pending_project
+      +Option~Value~ result_sheet_passthrough
+      +String project_path
+      +bool dirty
+      +bool stale
+      +Vec~String~ warnings
+    }
+    class Dataset {
+      +String id
+      +String name
+      +String sheet
+      +String source_path
+      +Vec~Column~ columns
+      +usize n_rows
+      +u64 size
+      +f64 mtime
+      +memory_bytes() u64
+    }
+    class Column {
+      +String name
+      +ColumnType dtype
+      +Vec~f64~ num
+      +Vec~String~ text
+      +get_f64(i) f64
+      +is_missing(i) bool
+    }
+    class ColumnProfile {
+      +String name
+      +ColumnType dtype
+      +f32 confidence
+      +bool enabled
+      +bool is_output
+      +usize missing
+      +usize outliers
+      +Option~ColumnType~ user_override
+      +DistSpec dist
+      +ColStats stats
+    }
+    class DistSpec {
+      +String dist
+      +Option~Vec~f64~~ params
+      +DistSource source
+      +label() String
+    }
+    class FitResult {
+      +String column
+      +String dist
+      +String kind
+      +Vec~f64~ params
+      +f64 aic
+      +f64 gof
+      +bool failed
+      +String fail_reason
+      +Vec~Top3~ top3
+    }
+    class ModelState {
+      +Mode mode
+      +String formula_expr
+      +Vec~Binding~ bindings
+      +String algorithm
+      +Value algorithm_params
+    }
+    class ParamsState {
+      +u64 n_trials
+      +Option~u64~ seed
+      +Vec~f64~ percentiles
+      +f64 confidence
+      +bool risk_enabled
+      +f64 risk_threshold
+      +String risk_direction
+      +f64 target_rel_pct
+      +Vec~String~ metrics
+      +bool show_histogram
+    }
+    class RunResult {
+      +u64 run_id
+      +RunMeta meta
+      +Vec~String~ variables
+      +Vec~ResultRow~ rows
+      +Vec~Kpi~ kpis
+      +BTreeMap~String,MiniHist~ mini_hist
+      +Option~Sensitivity~ sens
+      +Vec~Convergence~ conv
+    }
+    class ResultRow {
+      +String variable
+      +String metric_key
+      +String label_zh
+      +String label_en
+      +String group
+      +String display
+      +Option~f64~ num
+    }
+    class MiniHist {
+      +f64 lo
+      +f64 hi
+      +Vec~u32~ counts
+      +f64 mean
+      +f64 var_lower
+      +f64 var_upper
+      +f64 threshold
+    }
+    class Sensitivity {
+      +String output
+      +String mode
+      +u64 n
+      +f64 r2
+      +Vec~SensRow~ rows
+      +Vec~Note~ notes
+    }
+    class Convergence {
+      +String variable
+      +u64 n
+      +f64 mc_se
+      +f64 half_width
+      +f64 rel_precision_pct
+      +bool reached
+      +Option~u64~ required_n
+      +Series series
+    }
+    class SheetModel {
+      +Vec~String~ cols
+      +Vec~Vec~Cell~~ cells
+      +Vec~Delta~ undo
+      +Vec~Delta~ redo
+      +usize n_edits
+      +bool dirty
+      +set(r,c,text) Result
+      +undo() Delta
+      +redo() Delta
+      +apply() void
+    }
+    class Cell {
+      +String raw
+      +String display
+      +f64 value
+      +CellKind kind
+      +Option~CellErr~ err
+    }
+    class ProjectDoc {
+      +String format
+      +u32 version
+      +String app
+      +String saved_at
+      +DataRef data
+      +BTreeMap~String,ColumnCfg~ columns
+      +String mode
+      +FormulaCfg formula
+      +AlgoCfg algorithm
+      +Vec~CustomMetric~ custom_metrics
+      +SamplingCfg sampling
+      +Vec~String~ metrics
+      +Vec~f64~ percentiles
+      +RiskCfg risk
+      +ConvCfg convergence
+      +UiCfg ui
+      +Option~Value~ result_sheet
+    }
+    class ChartData {
+      +String type
+      +String title_key
+      +String subtitle
+      +Axis x
+      +Axis y
+      +Option~Vec~String~~ categories
+      +Vec~Series~ series
+      +Option~Vec~Vec~f64~~ matrix
+      +Vec~Ref~ refs
+      +Meta meta
+      +Vec~Note~ notes
+    }
+    class ChartRequest {
+      +String type
+      +String source
+      +Option~String~ variable
+      +Option~String~ x_variable
+      +Option~String~ column
+      +Option~u32~ bins
+      +bool kde
+      +bool cumulative
+      +String sort
+      +u32 top_n
+      +String palette
+      +Vec~RefSpec~ refs
+    }
+
+    AppState "1" *-- "1" AppInner
+    AppInner "1" o-- "*" Dataset
+    Dataset "1" *-- "*" Column
+    AppInner "1" *-- "*" ColumnProfile
+    ColumnProfile "1" *-- "1" DistSpec
+    AppInner "1" o-- "0..1" ModelState
+    AppInner "1" o-- "1" ParamsState
+    AppInner "1" o-- "0..1" RunResult
+    AppInner "1" o-- "0..1" SheetModel
+    AppInner "1" o-- "0..1" ProjectDoc
+    FitResult ..> DistSpec : 由拟合产生
+    RunResult "1" *-- "*" ResultRow
+    RunResult "1" *-- "*" MiniHist
+    RunResult "1" o-- "0..1" Sensitivity
+    RunResult "1" *-- "*" Convergence
+    SheetModel "1" *-- "*" Cell
+    ChartRequest ..> ChartData : chart_data()
+    ChartData ..> RunResult : 读取
+    ProjectDoc ..> ColumnProfile : 还原
+    ProjectDoc ..> ModelState : 还原
+    ProjectDoc ..> ParamsState : 还原

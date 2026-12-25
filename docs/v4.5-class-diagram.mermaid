@@ -1,0 +1,87 @@
+classDiagram
+    %% ============ Excel 侧共享层（gridkit.js / gridui.js） ============
+    class FormulaAutocomplete {
+        +open(anchorEl, ctx) void
+        +filterByPrefix(text, caret) Vec~Object~
+        +insertSelected(fnName) void
+        +close() void
+    }
+
+    class AutocompleteCtx {
+        +HTMLElement input
+        +Function getCaret
+        +Function setInput
+        +bool open
+        +Number activeIdx
+    }
+
+    class RowMetrics {
+        +rowH(r) Number
+        +rowY(r) Number
+        +totalHeight() Number
+        +firstVisibleRow(scrollTop) Number
+    }
+
+    class GridEditorState {
+        -Map rowHeights
+        -Number defaultRowH
+        -Function rowH
+        -Function rowY
+    }
+
+    class FormulaBar {
+        +HTMLElement formula
+        +keydown(e) void
+        +applySetActive(text) void
+    }
+
+    %% ============ CorelDRAW 侧（draw.js） ============
+    class TransformLayer {
+        +transformAttr(sh) String
+        +applyCanvasTransform(c, sh) void
+    }
+
+    class Shape {
+        +String type
+        +Number rotate
+        +Number skewX
+        +Number skewY
+        +bool flipX
+        +bool flipY
+        +Object filter
+    }
+
+    class FilterCache {
+        -Map filterCanvasCache
+        +filterImageFor(sh) Canvas
+        +filterDataUrlFor(sh) String
+        +cacheKey(sh) String
+    }
+
+    class StagePan {
+        +bool spacePan
+        +Number startX
+        +Number startY
+        +onKeyDown(e) void
+        +onPointerMove(e) void
+        +onKeyUp(e) void
+    }
+
+    class DrawState {
+        -Vec~Object~ shapes
+        -Vec~Object~ selection
+        -String tool
+        -HTMLElement stage
+    }
+
+    %% ============ 关系 ============
+    FormulaAutocomplete --> AutocompleteCtx
+    FormulaAutocomplete ..> FUNC_LIBRARY : 34 函数
+    FormulaBar --> FormulaAutocomplete
+    GridEditorState --> RowMetrics
+    RowMetrics --> GridEditorState : rowHeights map
+    TransformLayer --> Shape : 读 flipX/flipY/rotate/skew
+    FilterCache --> Shape : 读 filter/opacity/gradient/shadow
+    StagePan --> DrawState : 改 stage.scrollLeft/Top
+    DrawState --> TransformLayer
+    DrawState --> FilterCache

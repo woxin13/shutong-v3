@@ -1,0 +1,18 @@
+# Rust build artifacts
+/target/
+**/*.rs.bk
+
+# Local machine-specific cargo config
+/.cargo/
+
+# Tauri generated schemas
+/gen/schemas/
+
+# Node / tooling
+node_modules/
+*.log
+
+# Workspace / OS files
+.workbuddy/
+.DS_Store
+Thumbs.db

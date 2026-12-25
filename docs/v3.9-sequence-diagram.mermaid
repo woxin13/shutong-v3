@@ -1,0 +1,73 @@
+sequenceDiagram
+    autonumber
+    actor U as 用户
+    participant D as draw.js
+    participant CV as Canvas 2D
+    participant SV as buildSvg
+    participant T as Tauri Command
+    participant PDF as pdf.rs
+    participant E as editor.js
+    participant R as raw_editor.js
+    participant G as gridui.js
+    participant K as gridkit.js
+    participant M as SheetModel
+    participant F as FormulaEvaluator
+
+    Note over U,F: DR1 绘图 PDF 导出（单页位图，A4 letterbox）
+    U->>D: 点击「导出 PDF」
+    D->>D: exportImage('pdf') → exportSettings() L1640
+    D->>CV: renderOffscreen(scale, grid, false) L1647
+    CV-->>D: canvas.toDataURL('image/jpeg', .95)
+    D->>T: call('export_pdf_report', {dir:null, base_name, title, pages:[dataUrl]})
+    T->>PDF: jpeg_size() L24 + write_pdf() → A4 单页
+    PDF-->>T: bytes
+    T-->>D: ExportOut{files, bytes, elapsed_ms}
+    D->>U: flash(t('draw.exported', {path: files[0]}))
+
+    Note over U,F: DR2/DR3 渐变 + 阴影（共享参数 → 双渲染路径）
+    U->>D: 效果面板调 gradient/shadow 参数
+    D->>D: style.gradient / style.shadow 更新；applyStyle() L738
+    D->>D: gradientEndpoints(sh) / shadowOf(sh) 计算共享参数
+    D->>CV: drawShape() L472: createLinearGradient + shadowColor/Blur/Offset
+    D->>SV: buildSvg() L1657: <defs><linearGradient id=唯一>/<feDropShadow>
+    D->>D: projectJson() L1594: 可选键写入，version 仍为 2
+
+    Note over U,F: SH1 raw 抽屉样式/边框/验证/冻结（薄命令 + patch 传播）
+    U->>R: 点击样式/边框/验证/冻结按钮
+    R->>G: openXxxMenu(anchorEl, ctx{cmd:'raw_*', nr, patchCall, rid})
+    G->>T: ctx.patchCall(ctx.cmd, args)
+    T->>M: g.raw_edit.as_mut() → style_range/style_border/validation_add/set_freeze
+    M->>M: before = snapshot() → 写入 → finish() → EditorPatch
+    T-->>G: EditorPatch{ok, freeze, cf_rules, validations, ...}
+    G->>R: ctx.onApplied() → applyPatchResult() L233
+    R->>T: call('raw_page', {offset:0, limit:5000})
+    T-->>R: EditorPage{rows[].styles, freeze, cf_rules, validations}
+    R->>R: reload() 消费 pg.styles/freeze/validations；rowNode() 渲染样式
+    R->>U: __rawEditor.styles 可供 CDP 断言
+
+    Note over U,F: SH2 分列（两抽屉共用 gridkit + gridui）
+    U->>E/R: 打开分列弹层
+    E/R->>K: splitDelimited(text, {delimiter, mergeAdjacent})
+    K-->>E/R: SplitResult{rows, cols, asText}
+    E/R->>G: openSplitMenu(anchorEl, {rowsData, nr, onApply, rid}) 预览
+    U->>G: 确认（可勾选「全部按文本导入」）
+    G->>E/R: onApply(block, asText)
+    E/R->>T: call('editor_set_range'/'raw_set_range', {row, col, block, as_text})
+    T->>M: set_range_as_text(...) 或 set_range(...)
+    M->>M: 任一项失败 → restore(before)，整批不写入
+    T-->>E/R: EditorPatch
+
+    Note over U,F: SH3 VLOOKUP 精确匹配（惰性 Range 分支）
+    U->>E/R: 输入 =VLOOKUP(A1,B1:D10,3,0)
+    E/R->>T: editor_set / raw_set
+    T->>M: assign_cell() L629 → parse_formula() L1947
+    M->>F: eval_ast() L2036 → SExpr::Call("VLOOKUP", args)
+    F->>F: known 白名单 L1886 命中；在 L2175 flatten 之前取 SExpr::Range 坐标
+    F->>M: cell_value(r, c0+idx-1) L1990 逐行精确比较
+    alt 命中
+        F-->>M: V::Text / V::Num
+    else 未命中
+        F-->>M: V::Err(CellErr::Value) → 显示 #VALUE!
+    end
+    M-->>T: EditorPatch{changed:[{display}]}
+    T-->>E/R: 渲染结果

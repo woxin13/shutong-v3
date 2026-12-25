@@ -1,0 +1,74 @@
+sequenceDiagram
+    autonumber
+    actor U as 用户
+    participant FAC as FormulaAutocomplete (gridui.js)
+    participant FB as formula (editor.js/raw_editor.js)
+    participant RM as RowMetrics (gridui.js)
+    participant ED as editor.js / raw_editor.js
+    participant TL as TransformLayer (draw.js)
+    participant FC as FilterCache (draw.js)
+    participant SP as StagePan (draw.js)
+    participant DB as DrawState
+
+    %% ============ 场景1：E1 公式栏自动补全 ============
+    rect rgb(235,245,255)
+    Note over U,FB: 场景1 E1 公式栏函数自动补全（零新命令）
+    U->>FB: 输入 '=SU'
+    FB->>FAC: onInput(value, caret) 捕获 'SU' 前缀
+    FAC->>FAC: filterByPrefix(FUNC_LIBRARY, 'SU') → SUM / SUMIF ...
+    FAC-->>U: 弹出过滤列表 + 参数签名气泡
+    U->>FAC: ↑↓ 选择 / Enter 或 Tab 插入
+    FAC->>FB: setInput(在光标处插入 'SUM(')，close()
+    Note right of FB: 补全列表打开时 Enter 插入而非提交公式<br/>关闭时原 Enter 提交逻辑零变化
+    end
+
+    %% ============ 场景2：E2 行高拖拽 ============
+    rect rgb(240,255,240)
+    Note over U,ED: 场景2 E2 行高拖拽（视图态不写盘）
+    U->>ED: 拖 .eg-rownum 右缘 .eg-row-resize
+    ED->>RM: rowHeights.set(r, clamp(newH, 20, 120))
+    ED->>RM: rowY(r) 前缀和 / firstVisibleRow(scrollTop) 二分
+    ED->>ED: canvas.style.height = totalHeight()；paintWindow + paintSelection
+    Note right of ED: 两抽屉同步；冻结行/合并格/选区命中全按 rowH(r)
+    end
+
+    %% ============ 场景3：D1 镜像翻转与等比锁 ============
+    rect rgb(255,250,235)
+    Note over U,DB: 场景3 D1 镜像翻转 + 等比缩放锁
+    U->>DB: 点属性栏「水平镜像」
+    DB->>DB: before = snapshot(); sh.flipX = !sh.flipX
+    DB->>DB: commitHistory(before) → redraw()
+    DB->>TL: drawShape→applyCanvasTransform(c,sh) / buildSvg→transformAttr(sh)
+    Note right of TL: Canvas scale(fx,fy) 与 SVG scale(fx fy) 同构<br/>boxOf/hitShape 仍为未变换几何（V3.8 D2）
+    end
+
+    %% ============ 场景4：D2 离屏单源滤镜 ============
+    rect rgb(245,240,255)
+    Note over U,FC: 场景4 D2 离屏单源对象滤镜
+    U->>DB: 效果面板设 blur/brightness/contrast
+    DB->>DB: before = snapshot(); 写 sh.filter；commitHistory(before)
+    DB->>FC: filterDataUrlFor(sh)（cache key w|h|rev|filterKey）
+    FC->>FC: 离屏 canvas 应用 ctx.filter → toDataURL('image/png')
+    FC-->>DB: dataURL
+    DB->>DB: drawShape drawImage / buildSvg <image href> / exportImage 同源
+    Note right of FC: 缓存上限 32；缩放按新 w/h 重算；无滤镜走原矢量
+    end
+
+    %% ============ 场景5：D3 空格拖拽平移 ============
+    rect rgb(235,255,250)
+    Note over U,SP: 场景5 D3 空格拖拽平移画布
+    U->>SP: 按住 Space（非输入/按钮聚焦）
+    SP->>SP: spacePan=true；stage.cursor='grab'
+    U->>SP: 拖拽指针
+    SP->>DB: stage.scrollLeft/Top -= delta；redraw()
+    U->>SP: 释放 Space
+    SP->>DB: spacePan=false；恢复原工具与选区
+    end
+
+    %% ============ 场景6：回归 ============
+    rect rgb(240,240,240)
+    Note over U,DB: 场景6 兼容与回归
+    U->>DB: .sdraw v2 回读（flipX/flipY/filter 可选）
+    Note right of DB: 旧工程默认 flipX/flipY=false、filter=null
+    U->>DB: qa_v44 14/14 + 历史 QA 全绿；10 页签/7 选项卡/4 粘贴模式不变
+    end

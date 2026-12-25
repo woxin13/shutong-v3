@@ -1,0 +1,130 @@
+sequenceDiagram
+    autonumber
+    actor U as 用户
+    participant FE as ui/ (main.js, pages/*.js)
+    participant API as api.js
+    participant CMD as src/cmd/*.rs
+    participant DOM as domain (engine/sens/conv/stats)
+    participant ST as AppState
+    participant EV as Tauri event
+
+    Note over FE,ST: ① 启动（main.js）
+    FE->>API: invoke('app_info') / invoke('get_settings')
+    API->>CMD: app_info() / get_settings()
+    CMD->>ST: 读 prefs → Settings
+    CMD-->>FE: {version, guismoke, theme, lang, window}
+    FE->>FE: 应用 data-theme/data-lang（先读 localStorage 镜像防闪）→ mountShell → mount(page=data) → guismoke? smoke_report
+
+    Note over FE,ST: ② 导入（拖拽或 Ctrl+O）
+    U->>FE: 释放文件（onDragDropEvent → paths[0]）
+    FE->>API: invoke('import_file', {path})
+    API->>CMD: import_file(path)
+    CMD->>CMD: io::read(path) → RawTable（全成功才继续）
+    CMD->>CMD: profile::infer → Dataset + Vec~ColumnProfile~
+    CMD->>ST: 取锁 → datasets/active/columns = 新值; clear result/edit/fit_cache; stale=false → 放锁
+    CMD-->>FE: ImportResult{datasets, active, warnings}
+    FE->>API: invoke('get_preview', {offset:0, limit:60}) + invoke('get_schema')
+    API->>CMD: get_preview / get_schema
+    CMD->>ST: 读 Dataset/columns
+    CMD-->>FE: PreviewPage / SchemaView → 渲染数据卡 + 虚拟表
+
+    Note over FE,ST: ③ 配置（抽屉：Switch / 类型 / 分布）
+    U->>FE: 切换某列 enabled 或应用分布 norm(0,1)
+    FE->>API: invoke('update_column', {col, patch})
+    API->>CMD: update_column
+    CMD->>ST: 取锁 → profile::apply_patch（校验）→ stale = result.is_some() → 放锁
+    CMD-->>FE: SchemaView（含 counts/label）→ 原地重绘 + 胶囊变「已过期」
+
+    Note over FE,ST: ④ 拟合预览
+    FE->>API: invoke('fit_preview', {columns:null, force:false})
+    API->>CMD: fit_preview
+    CMD->>ST: 查 fit_cache（dataset_id, col, fingerprint）
+    alt 命中
+      ST-->>CMD: Vec~FitPreview~
+    else 未命中
+      CMD->>DOM: dist::fit(column, pool) → Top3/AIC/KS
+      CMD->>ST: 写 fit_cache
+    end
+    CMD-->>FE: FitPreview[] → 推荐卡（Top3 + AIC）
+
+    Note over FE,ST: ⑤ 运行（F5）
+    FE->>API: invoke('run_simulation')
+    API->>CMD: run_simulation()  (async)
+    CMD->>ST: 取锁：校验 mode/inputs（formula.check / validate_algorithm）→ clone 配置 → 放锁
+    alt 校验不通过
+      CMD-->>FE: Err{code:'E_VALIDATION'} → 内联红条 + 聚焦公式框 + 拦截
+    else 通过
+      CMD->>DOM: spawn_blocking(engine::run(config, cancel, cb))
+      loop 抽样 → 公式/算法 → 统计 → 敏感/收敛
+        DOM->>EV: emit run_progress{phase, done, total, pct}
+        EV-->>FE: 顶栏 .runbar 流光 + 胶囊 running + 底栏阶段文案
+        DOM->>DOM: 每 2048 次 cancel.load()?
+      end
+      alt 取消
+        DOM-->>CMD: Err(E_CANCELLED)（不写 state）
+        CMD-->>FE: 胶囊回「就绪」，无 Toast 错误
+      else 完成
+        DOM-->>CMD: RunOutcome
+        CMD->>ST: 取锁 → result = Some(..), stale = false → 放锁
+        CMD-->>FE: RunResult{elapsed_ms, seed_used, variables}
+        FE->>API: invoke('get_results') + invoke('get_diagnostics')
+        API->>CMD: 读 RunResult → ResultsView / Diagnostics
+        CMD-->>FE: rows/kpis/mini_hist + sensitivity/convergence
+        FE->>FE: 切到 ⑤ 页 + Toast「运行完成 · 查看结果」
+      end
+    end
+
+    Note over FE,ST: ⑥ 做图（Ctrl+Shift+G）
+    FE->>API: invoke('chart_catalog')
+    API-->>FE: sources/families/types/palettes（不可用源 → 置灰 + 原因）
+    U->>FE: 选 histogram（result/售价, bins=30, KDE, refs=mean+var_lower）
+    FE->>API: invoke('chart_data', req)
+    API->>CMD: chart_data(req)
+    CMD->>ST: 读 RunResult（samples 不出 Rust）
+    CMD->>DOM: 分箱 / KDE 网格 / 参考线求值 / 相关系数矩阵 / 五数概括 / 检查点
+    CMD-->>FE: ChartData{series, refs, meta} → scene.js → render.js(canvas)
+    U->>FE: 导出 PNG 2×
+    FE->>FE: 离屏 canvas(scale≥2, 宽≥2000px) → toDataURL
+    FE->>API: invoke('save_chart_export', {ext:'png', payload, dir, base_name})
+    CMD-->>FE: SavedPath → Toast「已导出 · 打开所在文件夹」
+
+    Note over FE,ST: ⑦ 项目保存 / 打开
+    FE->>API: invoke('save_project', {path})
+    API->>CMD: save_project
+    CMD->>ST: 取锁 → project::to_doc(AppInner)（result_sheet 原样带回）→ 放锁
+    CMD->>CMD: 写 .tmp → rename（原子）
+    CMD-->>FE: SavedPath → dirty=false，未保存圆点消失
+    FE->>API: invoke('open_project', {path})
+    API->>CMD: open_project
+    CMD->>CMD: project::read → ProjectDoc（version 1|2 校验）
+    CMD->>CMD: 检查 data.path 是否存在
+    alt 数据缺失
+      CMD->>ST: pending_project = Some(doc)（其余字段一律不动）
+      CMD-->>FE: ProjectOpen{relocation:{path, file_name, size, mtime}}
+      FE->>FE: 弹「项目重定位」modal
+      alt 用户重选
+        FE->>API: invoke('relocate_data', {path})
+        API->>CMD: relocate_data → 读数据 → 套用 pending_project → 提交 → 清空结果 + stale
+        CMD-->>FE: ProjectOpen{ok:true, warnings} → 回填 UI
+      else 取消
+        FE->>API: invoke('abort_open_project')
+        CMD->>ST: pending_project = None（状态完全不变）
+      end
+    else 数据存在
+      CMD->>ST: 取锁 → 还原 columns/model/params → 清结果 → stale → 放锁
+      CMD-->>FE: ProjectOpen{ok:true, warnings} → 回填 UI + 状态胶囊「待运行」
+    end
+
+    Note over FE,ST: ⑧ 编辑抽屉（精要 F-429）
+    FE->>API: invoke('editor_open')
+    CMD->>ST: 由 RunResult 构造 SheetModel（cells 行 = 变量/指标/数值）
+    CMD-->>FE: EditorMeta{cols, row_count, col_w, row_h}
+    FE->>API: invoke('editor_page', {offset, limit:80}) → EditorPage → 渲染虚拟网格
+    U->>FE: D2 输入 =C2*1.1
+    FE->>API: invoke('editor_set', {row:2, col:4, text:'=C2*1.1'})
+    CMD->>CMD: sheet::set → 编译(A1 子集 9 函数) → 依赖拓扑重算 → 记录 Delta
+    CMD-->>FE: EditorPatch{ok, changed[], n_edits, undo_depth, stats}
+    U->>FE: 撤销 2 步 / 重做 / 应用
+    FE->>API: invoke('editor_undo' → 'editor_redo' → 'editor_apply')
+    CMD->>ST: edit.apply()；get_results 改走编辑副本 → edited.applied = true
+    CMD-->>FE: ResultsView{edited:{applied:true, n_manual, n_formula}} → 页头徽章

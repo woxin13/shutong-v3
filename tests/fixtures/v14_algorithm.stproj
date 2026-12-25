@@ -1,0 +1,83 @@
+{
+  "format": "shutong-project",
+  "version": 2,
+  "app": "数统 v1.4",
+  "saved_at": "",
+  "data": {
+    "path": "__DATA__",
+    "file_name": "compat.csv",
+    "size": 12345,
+    "mtime": 1734600000.0,
+    "dataset": "compat"
+  },
+  "columns": {
+    "售价": {
+      "type_override": null,
+      "enabled": true,
+      "is_output": true,
+      "dist": null
+    },
+    "成本": {
+      "type_override": null,
+      "enabled": true,
+      "is_output": true,
+      "dist": null
+    },
+    "销量": {
+      "type_override": null,
+      "enabled": true,
+      "is_output": true,
+      "dist": null
+    }
+  },
+  "mode": "algorithm",
+  "formula": {
+    "expr": "",
+    "vars": {}
+  },
+  "algorithm": {
+    "name": "利润模型",
+    "params": {
+      "price_col": "售价",
+      "cost_col": "成本",
+      "qty_col": "销量",
+      "fixed_cost": 50.0
+    }
+  },
+  "custom_metrics": [],
+  "sampling": {
+    "n_trials": 2000,
+    "seed": 42
+  },
+  "metrics": [
+    "count",
+    "mean",
+    "median",
+    "std",
+    "var",
+    "min",
+    "max",
+    "percentiles",
+    "var_risk",
+    "cvar_risk"
+  ],
+  "percentiles": [
+    5.0,
+    25.0,
+    50.0,
+    75.0,
+    95.0
+  ],
+  "risk": {
+    "threshold_enabled": false,
+    "threshold": 0.0,
+    "direction": "gt",
+    "confidence": 95.0
+  },
+  "convergence": {
+    "target_rel_pct": 1.0
+  },
+  "ui": {
+    "show_histogram": true
+  }
+}

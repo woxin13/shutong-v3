@@ -1,0 +1,154 @@
+%% V3.6.0 incremental call flows (F1–F4)
+sequenceDiagram
+    autonumber
+    actor User
+    participant UI as UI(pages/editor/actions)
+    participant API as api.js(call)
+    participant CMD as cmd.rs
+    participant DOM as store/layers
+
+    %% ---------------- F1 ----------------
+    rect rgb(240,248,255)
+    Note over User,DOM: F1 保存 / 打开 / 重定位 → 最近项目
+    User->>UI: 保存项目（saveProjectFlow）
+    UI->>API: call('save_project', {path:null})
+    API->>CMD: save_project
+    CMD->>CMD: project::save_project(g, path) -> SavedPath
+    CMD->>CMD: recent::record(prefs_dir, r.path)  // 失败忽略
+    CMD-->>UI: SavedPath{path}
+    UI->>API: call('recent_projects')
+    API-->>UI: RecentProject[]
+    UI->>DOM: patch({recent, projectPath}) -> emit('state:recent')
+    DOM-->>UI: data.js renderEmpty() / main.js paintStatus() 双入口同步
+
+    User->>UI: 最近列表单击 demo_b
+    UI->>UI: item.exists ?
+    alt exists=false
+        UI->>DOM: confirmDialog(项目文件不存在)
+        User-->>DOM: 从列表移除
+        UI->>API: call('recent_remove', {path})
+        API-->>UI: []
+        UI->>DOM: patch({recent}) + toast(已从最近项目移除)
+    else exists=true
+        UI->>API: call('open_project', {path})
+        API->>CMD: open_project(path=Some)
+        alt 数据文件缺失
+            CMD-->>UI: ProjectOpen{err omitted, relocation:Some}
+            UI->>DOM: relocateModal(relocation, path)  // 未记录
+            User-->>DOM: 放弃打开 -> abort_open_project -> toast(已放弃打开项目)（不记录）
+        else 成功
+            CMD->>CMD: project::open_from_doc(...)
+            CMD->>CMD: recent::record(prefs_dir, chosen)
+            CMD-->>UI: ProjectOpen{ok:true, relocation:null}
+            UI->>UI: refreshAllAfterProject() -> refreshRecent()
+            UI->>DOM: patch({dirty:false, projectPath}) + toast(已打开项目：demo_b)
+        end
+    end
+    end
+
+    %% ---------------- F2 ----------------
+    rect rgb(245,255,245)
+    Note over User,DOM: F2 导出 PDF 报告
+    User->>UI: 结果页点击「导出 PDF 报告」
+    UI->>UI: state.results ? : toast + return
+    UI->>API: call('default_export_name', {kind:'report', what:dataset})
+    UI->>UI: buildReportModel(state) -> model(rows/charts/algo/counts/pageCount)
+    UI->>DOM: openModal(导出 PDF 报告, 目录/文件名/说明块/取消/导出)
+    User-->>DOM: 点「导出」
+    DOM->>UI: onClick(pdf-go): disabled=true, label=正在生成报告…
+    loop model.charts (1..4)
+        UI->>API: call('chart_data', {req:{type,source:'result',variable,...}})
+        API->>CMD: chart_data
+        CMD-->>UI: ChartData
+        UI->>UI: chartToCanvas(data, PRINT opt, {W,H})
+    end
+    UI->>UI: renderReportPages(model): 逐页 draw + toDataURL(jpeg,.9) + await setTimeout(0)
+    UI->>API: call('export_pdf_report', {dir, base_name, title, pages})
+    API->>CMD: export_pdf_report
+    CMD->>CMD: base64 decode + pdf::jpeg_size(SOF)
+    CMD->>CMD: export::ensure_dir -> pdf::write_pdf(path, title, APP_VERSION, imgs)
+    CMD-->>UI: ExportOut{files:[path], bytes, elapsed_ms}
+    UI->>DOM: settings.last_export_dir=dir; toast(已导出 1 个文件：path); close()
+    end
+
+    %% ---------------- F3 ----------------
+    rect rgb(255,250,240)
+    Note over User,DOM: F3 独立做图工坊窗口
+    User->>UI: 结果页点击「独立窗口做图」
+    UI->>API: call('open_studio_window')
+    API->>CMD: open_studio_window(app)
+    alt studio 窗口已存在
+        CMD->>CMD: w.unminimize(); w.show(); w.set_focus()
+        CMD-->>UI: {created:false, label:"studio", title:"数统 · 做图工坊"}
+    else 首次
+        CMD->>CMD: WebviewWindowBuilder::new(app,"studio",WebviewUrl::App("studio.html")).title().inner_size(1180,800).min_inner_size(1000,680).center().build()
+        CMD-->>UI: {created:true, ...}
+        CMD-->>CMD: studio.html -> studio-window.js boot
+        CMD->>CMD: app_info/get_settings/chart_catalog/get_results/get_diagnostics/get_schema/get_model/list_algorithms/list_custom_metrics/set_params
+        CMD->>CMD: patch(state) -> setLang/applyTheme -> openStudio({standalone:true})
+    end
+    Note over CMD: 主窗口 run_simulation 完成 -> app.emit('state_stale')
+    CMD-->>CMD: studio-window: onEvent('state_stale') -> get_results/get_diagnostics -> patch
+    CMD-->>CMD: studio: on('state:results') -> load(false) -> chart_data -> view.setData
+    User->>UI: 独立窗口点击「关闭窗口」
+    UI->>CMD: currentWindow().close()
+    Note over CMD: AppInner 不变，主窗口继续可用
+    end
+
+    %% ---------------- F4.1 ----------------
+    rect rgb(248,246,255)
+    Note over User,DOM: F4.1 冻结窗格
+    User->>UI: 编辑抽屉 →「冻结窗格 ▾」→「冻结首行」
+    UI->>API: call('editor_freeze', {rows:1, cols:0})
+    API->>CMD: editor_freeze
+    CMD->>CMD: sm.set_freeze(1,0): clamp + snapshot + finish()
+    CMD-->>UI: EditorPatch{ok, freeze:{rows:1,cols:0}, cf_rules, undo_depth+1}
+    UI->>UI: applyPatchResult(pt) -> reload() -> editor_page
+    UI->>UI: paintWindow(): 冻结行 rowNode(...is-frow) sticky top:30px + 常规窗口行
+    end
+
+    %% ---------------- F4.2 ----------------
+    rect rgb(240,250,250)
+    Note over User,DOM: F4.2 条件格式
+    User->>UI: 选区 →「条件格式 ▾」→「大于…」→ 输入 1000
+    UI->>UI: 校验输入（数字）
+    UI->>API: call('editor_cf_add', {kind:'cell', op:'gt', v1:1000, r0,c0,r1,c1})
+    API->>CMD: editor_cf_add
+    CMD->>CMD: 校验 kind/op/colors/range -> push CfRule(id=max+1) -> finish()
+    CMD-->>UI: EditorPatch{ok, cf_rules, freeze}
+    UI->>UI: reload(): cfView = computeCf(cfRules, rowsData)
+    UI->>UI: rowNode: cell.dataset.cf='cell'; cell.style.background=rgba(245,158,11,.3)
+    User->>UI: 「清除条件格式」
+    UI->>API: call('editor_cf_clear', {r0,c0,r1,c1})
+    CMD-->>UI: EditorPatch{cf_removed:N, cf_rules:[...]}
+    UI->>DOM: N>0 ? toast(已清除 N 条条件格式) : toast(所选区域没有条件格式)
+    end
+
+    %% ---------------- F4.3 ----------------
+    rect rgb(255,245,250)
+    Note over User,DOM: F4.3 格式刷
+    User->>UI: 选区 B2 → 点「格式刷」
+    UI->>UI: painter={src:B2}; button.is-on; aria-pressed=true; status=格式刷：请选择目标区域
+    User->>UI: 拖选 D3:D6 松开
+    UI->>API: call('editor_format_painter', {src:[2,2,2,2], dst:[3,4,6,4]})
+    CMD->>CMD: sm.format_painter: 逐格 styles[r][c] = src[cycle] -> finish()
+    CMD-->>UI: EditorPatch{ok, freeze, cf_rules}
+    UI->>UI: reload()+paintWindow(); toast(已应用格式到 4 个单元格); exitPainter()
+    end
+
+    %% ---------------- F4.4 ----------------
+    rect rgb(245,245,255)
+    Note over User,DOM: F4.4 公式相对引用偏移
+    User->>UI: C1(=A1+B1) → 复制
+    UI->>UI: selectionTSV(): 公式格输出 raw 原文 -> clip={tsv,w,h,srcRow:1,srcCol:3,mode:'copy'}
+    UI->>UI: navigator.clipboard.writeText('=A1+B1')
+    User->>UI: 选 C2 → 粘贴
+    UI->>UI: 读系统剪贴板；norm(sys)===norm(clip.tsv) -> internal=true
+    UI->>API: call('editor_set_range', {row:2,col:3,block:[['=A1+B1']], src_row:1, src_col:3})
+    API->>CMD: editor_set_range
+    CMD->>CMD: sm.set_range_shift(1,2,block,Some((0,2)))
+    CMD->>CMD: shift_formula_text('=A1+B1', dr=1, dc=0) -> '=A2+B2' -> assign_cell
+    CMD-->>UI: EditorPatch{ok, changed, freeze, cf_rules}
+    UI->>UI: reload() -> C2 raw '=A2+B2' 且已求值
+    Note over UI: 外部粘贴/剪切粘贴不带 src_row/src_col → 原文不偏移
+    end

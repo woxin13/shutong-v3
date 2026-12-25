@@ -1,0 +1,58 @@
+html,body{height:100%;margin:0}
+body{
+  background:var(--bg-canvas);
+  color:var(--text-1);
+  font:var(--fs-body) var(--font-ui);
+  -webkit-font-smoothing:antialiased;
+  overflow:hidden;
+  user-select:none;
+}
+.num{font-variant-numeric:tabular-nums}
+.mono{font:var(--fs-mono) var(--font-mono)}
+h1{font:var(--fs-h1) var(--font-ui);letter-spacing:-.005em;margin:0}
+h2{font:var(--fs-h2) var(--font-ui);margin:0}
+h3{font:var(--fs-h3) var(--font-ui);margin:0}
+p{margin:0}
+.cap{font:var(--fs-caption) var(--font-ui);color:var(--text-3);letter-spacing:.02em}
+.muted{color:var(--text-2)}
+.dim{color:var(--text-3)}
+.small{font-size:12.5px;line-height:18px}
+.grow{flex:1 1 auto;min-width:0}
+.row{display:flex;align-items:center;gap:10px;min-width:0}
+.col{display:flex;flex-direction:column;gap:10px;min-width:0}
+.trunc{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+:focus-visible{outline:2px solid var(--stroke-focus);outline-offset:2px;border-radius:var(--r-sm)}
+/* Inputs are framed by their wrapper (.field__box / .search-box / .pct-wrap) or by their own :focus rule;
+   the browser/global focus outline would paint a second rectangle inside that frame. */
+input:focus-visible,select:focus-visible,textarea:focus-visible{outline:none}
+input[type="range"]:focus-visible{outline:2px solid var(--stroke-focus);outline-offset:4px;border-radius:999px}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--text-3) 42%,transparent);border-radius:999px;border:2px solid transparent;background-clip:padding-box}
+::-webkit-scrollbar-thumb:hover{background:color-mix(in srgb,var(--text-3) 65%,transparent);background-clip:padding-box}
+::-webkit-scrollbar-track{background:transparent}
+html[data-reduced="1"] *,html[data-reduced="1"] *::before{transition-duration:0ms!important;animation-duration:0ms!important}
+@media (prefers-reduced-motion:reduce){*,*::before{transition-duration:0ms!important;animation-duration:0ms!important}}
+
+@keyframes fadeUp{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+@keyframes popIn{from{opacity:0;transform:scale(.96) translateY(6px)}to{opacity:1;transform:none}}
+@keyframes shimmer{0%{background-position:-400px 0}100%{background-position:400px 0}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes pulseDot{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.8)}}
+@keyframes runFlow{0%{background-position:0 0}100%{background-position:120px 0}}
+@keyframes floatSlow{0%,100%{transform:translate3d(0,0,0)}50%{transform:translate3d(0,-14px,0)}}
+@keyframes glowPulse{0%,100%{opacity:.55}50%{opacity:.95}}
+
+.ambient{position:fixed;inset:0;pointer-events:none;z-index:0;overflow:hidden}
+.ambient::before,.ambient::after{content:"";position:absolute;border-radius:50%;filter:blur(90px);opacity:.5}
+.ambient::before{width:56vw;height:46vw;right:-14vw;top:-22vw;background:radial-gradient(closest-side,color-mix(in srgb,var(--accent-indigo) 34%,transparent),transparent)}
+.ambient::after{width:44vw;height:36vw;left:-12vw;top:-14vw;background:radial-gradient(closest-side,color-mix(in srgb,var(--accent-teal) 26%,transparent),transparent)}
+html[data-theme="paper"] .ambient::before{opacity:.32;background:radial-gradient(closest-side,color-mix(in srgb,var(--accent-indigo) 22%,transparent),transparent)}
+html[data-theme="paper"] .ambient::after{opacity:.32;background:radial-gradient(closest-side,color-mix(in srgb,var(--accent-teal) 20%,transparent),transparent)}
+
+/* skeleton */
+.skel{background:linear-gradient(90deg,color-mix(in srgb,var(--text-3) 10%,transparent) 0%,color-mix(in srgb,var(--text-3) 22%,transparent) 40%,color-mix(in srgb,var(--text-3) 10%,transparent) 80%);background-size:400px 100%;animation:shimmer 1.2s linear infinite;border-radius:var(--r-sm)}
+.skel--row{height:28px;margin:6px 0}
+.skel--card{height:96px;border-radius:var(--r-lg)}
+
+.spinner{width:16px;height:16px;border-radius:50%;border:2px solid color-mix(in srgb,var(--text-3) 35%,transparent);border-top-color:var(--accent-teal);animation:spin .8s linear infinite}

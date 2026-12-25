@@ -1,0 +1,1215 @@
+//! Shared serde data model: field names are the API contract with the frontend.
+
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ColumnType {
+    Numeric,
+    Categorical,
+    Datetime,
+    Bool,
+    Empty,
+}
+
+impl ColumnType {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ColumnType::Numeric => "numeric",
+            ColumnType::Categorical => "categorical",
+            ColumnType::Datetime => "datetime",
+            ColumnType::Bool => "bool",
+            ColumnType::Empty => "empty",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DistSource {
+    Auto,
+    Manual,
+    Empirical,
+    Pert,
+}
+
+impl Default for DistSource {
+    fn default() -> Self {
+        DistSource::Auto
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    Fit,
+    Formula,
+    Algorithm,
+}
+
+impl Default for Mode {
+    fn default() -> Self {
+        Mode::Fit
+    }
+}
+
+/// One column of a dataset. Numeric/bool columns fill `num`; text columns fill `text`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Column {
+    pub name: String,
+    pub dtype: Option<ColumnType>,
+    pub num: Vec<f64>,
+    pub text: Vec<String>,
+}
+
+impl Column {
+    pub fn n(&self) -> usize {
+        self.num.len().max(self.text.len())
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct Dataset {
+    pub id: String,
+    pub name: String,
+    pub sheet: String,
+    pub source_path: String,
+    pub n_rows: usize,
+    pub mtime: f64,
+    pub size: u64,
+    #[serde(skip)]
+    pub columns: Vec<Column>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DistSpec {
+    pub dist: String,
+    pub params: Option<Vec<f64>>,
+    pub source: DistSource,
+    pub label: String,
+}
+
+impl Default for DistSpec {
+    fn default() -> Self {
+        Self { dist: "auto".into(), params: None, source: DistSource::Auto, label: "自动拟合".into() }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ColumnStats {
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    pub mean: Option<f64>,
+    pub std: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ColumnProfile {
+    pub index: usize,
+    pub name: String,
+    pub dtype: ColumnType,
+    pub confidence: f32,
+    pub enabled: bool,
+    pub is_output: bool,
+    pub user_override: Option<ColumnType>,
+    pub missing: usize,
+    pub outliers: usize,
+    pub dist: DistSpec,
+    pub stats: ColumnStats,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct Counts {
+    pub enabled: usize,
+    pub output: usize,
+    pub missing: usize,
+    pub outliers: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SchemaView {
+    pub dataset: String,
+    pub rows: usize,
+    pub cols: usize,
+    pub missing_pct: f64,
+    pub active_dataset: String,
+    pub counts: Counts,
+    pub columns: Vec<ColumnProfile>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DatasetBrief {
+    pub id: String,
+    pub name: String,
+    pub sheet: String,
+    pub rows: usize,
+    pub cols: usize,
+    pub memory_bytes: u64,
+    pub missing_pct: f64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ImportResult {
+    pub source_path: String,
+    pub file_name: String,
+    pub size: u64,
+    pub mtime: f64,
+    pub datasets: Vec<DatasetBrief>,
+    pub active: String,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PreviewColumn {
+    pub name: String,
+    pub dtype: ColumnType,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PreviewPage {
+    pub offset: usize,
+    pub total: usize,
+    pub columns: Vec<PreviewColumn>,
+    pub rows: Vec<Vec<Option<String>>>,
+}
+
+// ---------------------------------------------------------------------------
+// Model
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct BindingView {
+    pub var: String,
+    #[serde(rename = "kind")]
+    pub kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub column: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dist: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub params: Option<Vec<f64>>,
+    pub ok: bool,
+    pub note: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct FormulaCheck {
+    pub ok: bool,
+    pub pos: Option<usize>,
+    pub message: String,
+    pub n_vars: usize,
+    pub undefined: Vec<String>,
+    pub bindings: Vec<BindingView>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct FormulaView {
+    pub expr: String,
+    pub bindings: Vec<String>,
+    pub check: FormulaCheck,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct Top3Item {
+    pub name: String,
+    pub aic: f64,
+    pub gof: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct FitPreview {
+    pub column: String,
+    pub dist: String,
+    pub params: Vec<f64>,
+    pub kind: String,
+    pub aic: f64,
+    pub failed: bool,
+    pub fail_reason: String,
+    pub top3: Vec<Top3Item>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct FitView {
+    pub outputs: Vec<String>,
+    pub recommendations: Vec<FitPreview>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct AlgoSelView {
+    pub name: String,
+    pub params: serde_json::Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ModelView {
+    pub mode: Mode,
+    pub fit: FitView,
+    pub formula: FormulaView,
+    pub algorithm: AlgoSelView,
+    pub algorithm_memory: BTreeMap<String, serde_json::Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ParamItem {
+    pub key: String,
+    pub kind: String,
+    pub basic: bool,
+    pub default: serde_json::Value,
+    pub choices: Option<Vec<String>>,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    pub step: Option<f64>,
+    pub label_key: String,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AlgoMeta {
+    pub name: String,
+    pub name_en: String,
+    pub group: String,
+    pub group_label_key: String,
+    pub icon: String,
+    pub desc_key: String,
+    pub desc: String,
+    pub min_inputs: usize,
+    pub output_roles: Vec<String>,
+    pub example: String,
+    pub defaults: serde_json::Value,
+    pub params: Vec<ParamItem>,
+    /// True for user-built (custom) algorithms (group = "custom").
+    #[serde(default)]
+    pub custom: bool,
+    /// Raw script for custom algorithms (empty for built-ins).
+    #[serde(default)]
+    pub script: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct AlgoCheck {
+    pub ok: bool,
+    pub errors: Vec<KeyMsg>,
+    pub warnings: Vec<KeyMsg>,
+    pub normalized: serde_json::Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct KeyMsg {
+    pub key: String,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arg: Option<String>,
+}
+
+impl KeyMsg {
+    pub fn new(key: impl Into<String>, message: impl Into<String>) -> Self {
+        Self { key: key.into(), message: message.into(), arg: None }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Params
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RiskCfg {
+    pub enabled: bool,
+    pub threshold: f64,
+    pub direction: String,
+}
+
+impl Default for RiskCfg {
+    fn default() -> Self {
+        Self { enabled: true, threshold: 0.0, direction: "gt".into() }
+    }
+}
+
+fn default_engine() -> String {
+    "mc".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ParamsView {
+    pub n_trials: u64,
+    pub seed: Option<u64>,
+    /// Sampling engine: mc | lhs | halton | mcmc | is
+    #[serde(default = "default_engine")]
+    pub sampling_engine: String,
+    pub percentiles: Vec<f64>,
+    pub confidence: f64,
+    pub risk: RiskCfg,
+    pub target_rel_pct: f64,
+    pub metrics: Vec<String>,
+    /// Per-algorithm selection of algorithm-specific metrics (keys from `algo_metrics::catalog`).
+    /// An algorithm absent from the map computes all of its metrics (backward-compatible default).
+    #[serde(default)]
+    pub algo_metrics: BTreeMap<String, Vec<String>>,
+    pub show_histogram: bool,
+    #[serde(default)]
+    pub errors: Vec<KeyMsg>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct CustomMetric {
+    pub name: String,
+    pub expr: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub key: String,
+}
+
+/// One user-defined parameter of a custom algorithm.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct CustomParam {
+    #[serde(default)]
+    pub key: String,
+    #[serde(default)]
+    pub label: String,
+    /// "number" | "int" | "bool"
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub default: serde_json::Value,
+}
+
+/// A user-built algorithm: safe multi-line expression script evaluated per sample.
+/// Inputs are exposed as `x1..xN` (sampled columns in order); parameters are referenced by key.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct CustomAlgo {
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub output_name: String,
+    pub expr: String,
+    #[serde(default)]
+    pub params: Vec<CustomParam>,
+}
+
+/// Result of test-running a custom algorithm on a mock sample.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct CustomAlgoCheck {
+    pub ok: bool,
+    pub message: String,
+    pub pos: Option<usize>,
+    pub required_inputs: usize,
+    pub sample: Vec<f64>,
+    pub used_params: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ExprCheck {
+    pub ok: bool,
+    pub value: Option<f64>,
+    pub pos: Option<usize>,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct MetricMeta {
+    pub key: String,
+    pub label: String,
+    pub label_en: String,
+    pub label_key: String,
+    pub group: String,
+    pub desc_key: String,
+    pub default_on: bool,
+}
+
+/// Selectable algorithm-specific metric descriptor (returned to the 统计指标 panel).
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct AlgoMetricMeta {
+    pub key: String,
+    pub label: String,
+    pub label_en: String,
+    pub group: String,
+}
+
+/// Catalog of algorithm-specific metrics for the currently selected algorithm.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct AlgoMetricsCatalog {
+    pub algo: String,
+    pub items: Vec<AlgoMetricMeta>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct Precheck {
+    pub peak_memory_bytes: u64,
+    pub outputs: usize,
+    pub metrics_selected: usize,
+    pub mode_ok: bool,
+    pub messages: Vec<LevelMsg>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct LevelMsg {
+    pub level: String,
+    pub message: String,
+}
+
+// ---------------------------------------------------------------------------
+// Results
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct RunMeta {
+    pub run_id: u64,
+    pub status: String,
+    pub mode: String,
+    pub algorithm: String,
+    pub n_trials: u64,
+    pub seed_used: u64,
+    pub elapsed_ms: u64,
+    pub ran_at: String,
+    pub stale: bool,
+    /// formula expression used for this run (empty unless mode == formula); written into XLSX doc props
+    #[serde(default)]
+    pub formula_expr: String,
+    /// algorithm params used for this run (None unless mode == algorithm); written into XLSX doc props
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub algorithm_params: Option<serde_json::Value>,
+    /// Sampling engine used for this run (`mc`, `lhs`, `halton`, `mcmc`, `is`).
+    #[serde(default)]
+    pub sampling_engine: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct RunSummary {
+    pub run_id: u64,
+    pub status: String,
+    pub elapsed_ms: u64,
+    pub mode: String,
+    pub algorithm: String,
+    pub n_trials: u64,
+    pub seed_used: u64,
+    pub variables: Vec<String>,
+    pub dist_source: String,
+    pub warnings: Vec<String>,
+    pub stale: bool,
+    pub n_rows: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ResultRowView {
+    pub variable: String,
+    pub metric_key: String,
+    pub label: String,
+    pub label_en: String,
+    pub value: Option<f64>,
+    pub display: String,
+    pub num: Option<f64>,
+    pub group: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct Kpi {
+    pub variable: String,
+    pub kind: String,
+    pub label: String,
+    pub display: String,
+    pub value: Option<f64>,
+}
+
+/// One algorithm-specific statistical indicator shown on the results page.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct AlgoMetric {
+    pub key: String,
+    pub label: String,
+    pub label_en: String,
+    pub value: Option<f64>,
+    pub display: String,
+    pub note: String,
+    pub note_en: String,
+    pub group: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct MiniHist {
+    pub lo: f64,
+    pub hi: f64,
+    pub counts: Vec<u32>,
+    pub mean: Option<f64>,
+    pub var_lower: Option<f64>,
+    pub var_upper: Option<f64>,
+    pub threshold: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct EditedInfo {
+    pub applied: bool,
+    pub n_manual: usize,
+    pub n_formula: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResultsView {
+    pub meta: RunMeta,
+    pub variables: Vec<String>,
+    pub rows: Vec<ResultRowView>,
+    pub kpis: Vec<Kpi>,
+    pub mini_hist: BTreeMap<String, MiniHist>,
+    pub edited: EditedInfo,
+    #[serde(default)]
+    pub algo_metrics: Vec<AlgoMetric>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct SensRow {
+    pub input: String,
+    pub rho: Option<f64>,
+    pub src: Option<f64>,
+    pub rank: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct Sensitivity {
+    pub output: String,
+    pub mode: String,
+    pub n: usize,
+    pub r2: Option<f64>,
+    pub rows: Vec<SensRow>,
+    pub notes: Vec<KeyMsg>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ConvSeries {
+    pub points: Vec<u64>,
+    pub mc_se: Vec<f64>,
+    pub half: Vec<f64>,
+    pub rel: Vec<f64>,
+    pub mean: Vec<f64>,
+    pub lo: Vec<f64>,
+    pub hi: Vec<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct Convergence {
+    pub variable: String,
+    pub n: u64,
+    pub mc_se: f64,
+    pub half_width: f64,
+    pub rel_precision_pct: f64,
+    pub target_rel_pct: f64,
+    pub reached: bool,
+    pub required_n: Option<u64>,
+    pub series: ConvSeries,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct Diagnostics {
+    pub sensitivity: Option<Sensitivity>,
+    pub convergence: Vec<Convergence>,
+}
+
+// ---------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WindowCfg {
+    pub w: u32,
+    pub h: u32,
+    pub maximized: bool,
+}
+
+impl Default for WindowCfg {
+    fn default() -> Self {
+        Self { w: 1320, h: 840, maximized: false }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EditorCfg {
+    pub col_w: f64,
+    pub first_col_w: f64,
+    pub row_h: f64,
+}
+
+impl Default for EditorCfg {
+    fn default() -> Self {
+        Self { col_w: 96.0, first_col_w: 160.0, row_h: 30.0 }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Settings {
+    pub theme: String,
+    pub lang: String,
+    pub sidebar_collapsed: bool,
+    pub window: WindowCfg,
+    pub last_export_dir: String,
+    pub last_open_dir: String,
+    pub editor: EditorCfg,
+    #[serde(default)]
+    pub last_boot_ms: f64,
+    /// User-promoted default algorithm (empty = built-in 加权求和).
+    #[serde(default)]
+    pub default_algorithm: String,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            theme: "ink".into(),
+            lang: "zh".into(),
+            sidebar_collapsed: false,
+            window: WindowCfg::default(),
+            last_export_dir: String::new(),
+            last_open_dir: String::new(),
+            editor: EditorCfg::default(),
+            last_boot_ms: 0.0,
+            default_algorithm: String::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct SettingsPatch {
+    pub theme: Option<String>,
+    pub lang: Option<String>,
+    pub sidebar_collapsed: Option<bool>,
+    pub window: Option<WindowCfg>,
+    pub last_export_dir: Option<String>,
+    pub last_open_dir: Option<String>,
+    pub editor: Option<EditorCfg>,
+    pub last_boot_ms: Option<f64>,
+    pub default_algorithm: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AppInfo {
+    pub name: String,
+    pub version: String,
+    pub engine: String,
+    pub webview: String,
+    pub exe_dir: String,
+    pub prefs_dir: String,
+    pub selftest: bool,
+    pub guismoke: bool,
+    /// Currently opened / saved `.stproj` path (empty when no project is bound).
+    #[serde(default)]
+    pub project_path: String,
+}
+
+/// Number of frozen leading rows / columns (counts, not indices).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct EditorFreeze {
+    #[serde(default)]
+    pub rows: usize,
+    #[serde(default)]
+    pub cols: usize,
+}
+
+/// One conditional-formatting rule. `range` is a 0-based inclusive `[r0,c0,r1,c1]`.
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub struct CfRule {
+    #[serde(default)]
+    pub id: u32,
+    /// databar | color2 | color3 | cell | topn | formula | iconset (V5.4 M4 adds the last three)
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub range: [usize; 4],
+    /// Cell rule operator: gt | lt | between | eq | dup (empty for non-cell rules).
+    #[serde(default)]
+    pub op: String,
+    #[serde(default)]
+    pub v1: Option<f64>,
+    #[serde(default)]
+    pub v2: Option<f64>,
+    /// Highlight / bar colour (`#RRGGBB`); empty for colour scales.
+    #[serde(default)]
+    pub color: String,
+    /// Colour-scale stops (`#RRGGBB`), only for color2 / color3.
+    #[serde(default)]
+    pub colors: Vec<String>,
+    /// V5.4 M4: topn rank (`> 0` top N, `< 0` bottom N). Serde-default keeps old `.stproj` loading.
+    #[serde(default)]
+    pub n: Option<i32>,
+    /// V5.4 M4: formula rule text without the leading `=` (validated by `parse_formula_with_names`).
+    #[serde(default)]
+    pub formula: Option<String>,
+    /// V5.4 M4: iconset optional icons (up to 3 hex colours or glyph labels, high → low).
+    #[serde(default)]
+    pub icons: Option<Vec<String>>,
+}
+
+/// V5.4 M6: one floating in-sheet chart object. Kinds are a subset of `ui/js/charts/render.js`:
+/// bar | line | area | pie | scatter | histogram | doughnut.
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub struct SheetChart {
+    #[serde(default)]
+    pub id: u32,
+    /// 0-based anchor row / column (cell whose top-left corner hosts the chart).
+    #[serde(default)]
+    pub anchor_row: usize,
+    #[serde(default)]
+    pub anchor_col: usize,
+    #[serde(default = "default_chart_w")]
+    pub w: f64,
+    #[serde(default = "default_chart_h")]
+    pub h: f64,
+    #[serde(default)]
+    pub kind: String,
+    /// Data source range: `A1:C5`, `Sheet!A1:C5` or `'My Sheet'!A1:C5`.
+    #[serde(default)]
+    pub source: String,
+    #[serde(default)]
+    pub title: String,
+    /// Optional palette / accent colour hint (empty = default palette).
+    #[serde(default)]
+    pub palette: String,
+}
+
+fn default_chart_w() -> f64 { 420.0 }
+fn default_chart_h() -> f64 { 260.0 }
+
+/// One entry of the "recent projects" list (derived fields are not persisted).
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct RecentProject {
+    pub path: String,
+    pub name: String,
+    pub opened_at: String,
+    pub exists: bool,
+}
+
+/// Result of opening (or focusing) the standalone chart-studio window.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct StudioWindowInfo {
+    pub created: bool,
+    pub label: String,
+    pub title: String,
+}
+
+// ---------------------------------------------------------------------------
+// Export / project
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ExportOut {
+    pub files: Vec<String>,
+    pub bytes: u64,
+    pub elapsed_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct SavedPath {
+    pub path: String,
+    pub saved_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct DrawProject {
+    pub path: String,
+    pub content: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct DrawImage {
+    pub name: String,
+    pub data_url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct RelocationInfo {
+    pub path: String,
+    pub file_name: String,
+    pub size: u64,
+    pub mtime: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ProjectOpen {
+    pub ok: bool,
+    pub path: String,
+    pub warnings: Vec<String>,
+    pub relocation: Option<RelocationInfo>,
+}
+
+// ---------------------------------------------------------------------------
+// Editor (sheet)
+// ---------------------------------------------------------------------------
+
+/// Default border state: no borders (top / right / bottom / left).
+pub fn default_borders() -> [bool; 4] {
+    [false; 4]
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub struct CellStyle {
+    #[serde(default)]
+    pub bold: bool,
+    #[serde(default)]
+    pub italic: bool,
+    #[serde(default)]
+    pub align: String,
+    #[serde(default)]
+    pub color: String,
+    #[serde(default)]
+    pub bg: String,
+    #[serde(default)]
+    pub numfmt: String,
+    /// Borders of the cell: `[top, right, bottom, left]`.
+    #[serde(default = "default_borders")]
+    pub borders: [bool; 4],
+    /// Border colour (`#RRGGBB`); empty means the default foreground colour.
+    #[serde(default)]
+    pub border_color: String,
+    /// Border line style: `solid` | `dashed` | `dotted`.
+    #[serde(default)]
+    pub border_style: String,
+}
+
+/// V5.2 M5: one cell hyperlink.
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub struct CellLink {
+    #[serde(default)]
+    pub display: Option<String>,
+    #[serde(default)]
+    pub url: String,
+    #[serde(default)]
+    pub tooltip: Option<String>,
+}
+
+/// V5.2 M6: one sort key (`col` is 1-based; `asc` selects ascending order).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Default, PartialEq, Eq)]
+pub struct SortKey {
+    #[serde(default)]
+    pub col: u32,
+    #[serde(default)]
+    pub asc: bool,
+}
+
+/// V5.3 M4: workbook-level defined name (命名区域).
+/// `ref_text` accepts `A1`, `A1:B5`, `Sheet!A1:B5` or `'My Sheet'!A1`.
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub struct DefinedName {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub sheet: Option<String>,
+    #[serde(default)]
+    pub ref_text: String,
+}
+
+/// One data-validation rule. `range` is a 0-based inclusive `[r0,c0,r1,c1]`.
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub struct ValidationRule {
+    #[serde(default)]
+    pub range: [usize; 4],
+    /// `list` | `number` | `date`
+    #[serde(default)]
+    pub kind: String,
+    /// Candidate values when `kind == "list"`.
+    #[serde(default)]
+    pub items: Vec<String>,
+    /// Lower bound for number / date rules (dates are day counts).
+    #[serde(default)]
+    pub min: Option<f64>,
+    /// Upper bound for number / date rules.
+    #[serde(default)]
+    pub max: Option<f64>,
+    #[serde(default)]
+    pub allow_blank: bool,
+    #[serde(default)]
+    pub message: String,
+    /// V5.3 M6: optional cell/range source for `list` rules (e.g. `D1:D10`, `Data!A1:A10`).
+    #[serde(default)]
+    pub source: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct EditorMeta {
+    pub cols: Vec<String>,
+    pub row_count: usize,
+    pub col_w: Vec<f64>,
+    pub row_h: f64,
+    pub n_edits: usize,
+    pub dirty: bool,
+    pub source: String,
+    pub undo_depth: usize,
+    pub redo_depth: usize,
+    #[serde(default)]
+    pub freeze: EditorFreeze,
+    #[serde(default)]
+    pub cf_rules: Vec<CfRule>,
+    #[serde(default)]
+    pub validations: Vec<ValidationRule>,
+    /// V5.1 M6: optional workbook shell view (additive; old callers ignore).
+    #[serde(default)]
+    pub workbook: Option<WorkbookView>,
+    /// V5.2 M5: cell comments keyed by `"r:c"` (1-based).
+    #[serde(default)]
+    pub comments: HashMap<String, String>,
+    /// V5.2 M5: cell hyperlinks keyed by `"r:c"` (1-based).
+    #[serde(default)]
+    pub links: HashMap<String, CellLink>,
+    /// V5.3 M4: workbook-level defined names (additive).
+    #[serde(default)]
+    pub defined_names: Vec<DefinedName>,
+    /// V5.3 M5: explicit column widths (0-based col → px, additive).
+    #[serde(default)]
+    pub col_widths: HashMap<usize, f64>,
+    /// V5.3 M5: explicit row heights (0-based row → px, additive).
+    #[serde(default)]
+    pub row_heights: HashMap<usize, f64>,
+    /// V5.4 M5: persisted pivot configuration for the active sheet (additive).
+    #[serde(default)]
+    pub pivot: Option<serde_json::Value>,
+    /// V5.4 M6: floating in-sheet charts for the active sheet (additive).
+    #[serde(default)]
+    pub charts: Vec<SheetChart>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct EditorRow {
+    pub r: usize,
+    pub cells: Vec<String>,
+    pub marks: Vec<u8>,
+    pub raws: Vec<Option<String>>,
+    #[serde(default)]
+    pub styles: Vec<CellStyle>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct EditorPage {
+    pub offset: usize,
+    pub total: usize,
+    pub rows: Vec<EditorRow>,
+    pub cols: Vec<String>,
+    #[serde(default)]
+    pub merges: Vec<[usize; 4]>,
+    #[serde(default)]
+    pub freeze: EditorFreeze,
+    #[serde(default)]
+    pub cf_rules: Vec<CfRule>,
+    #[serde(default)]
+    pub validations: Vec<ValidationRule>,
+    /// V5.1: optional source workbook sheet name.
+    #[serde(default)]
+    pub sheet: Option<String>,
+    /// V5.2 M5: cell comments keyed by `"r:c"` (1-based).
+    #[serde(default)]
+    pub comments: HashMap<String, String>,
+    /// V5.2 M5: cell hyperlinks keyed by `"r:c"` (1-based).
+    #[serde(default)]
+    pub links: HashMap<String, CellLink>,
+    /// V5.3 M5: explicit column widths (0-based col → px, additive).
+    #[serde(default)]
+    pub col_widths: HashMap<usize, f64>,
+    /// V5.3 M5: explicit row heights (0-based row → px, additive).
+    #[serde(default)]
+    pub row_heights: HashMap<usize, f64>,
+    /// V5.4 M5: persisted pivot configuration for this sheet (additive).
+    #[serde(default)]
+    pub pivot: Option<serde_json::Value>,
+    /// V5.4 M6: floating in-sheet charts for this sheet (additive).
+    #[serde(default)]
+    pub charts: Vec<SheetChart>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct EditorCellChange {
+    pub r: usize,
+    pub c: usize,
+    pub display: String,
+    pub mark: u8,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct EditorErr {
+    pub pos: usize,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct EditorPatch {
+    pub ok: bool,
+    pub error: Option<EditorErr>,
+    pub changed: Vec<EditorCellChange>,
+    pub n_edits: usize,
+    pub undo_depth: usize,
+    pub redo_depth: usize,
+    pub selection: String,
+    pub cleared: bool,
+    #[serde(default)]
+    pub freeze: EditorFreeze,
+    #[serde(default)]
+    pub cf_rules: Vec<CfRule>,
+    /// Number of conditional-formatting rules removed by the last `cf_clear` call.
+    #[serde(default)]
+    pub cf_removed: usize,
+    #[serde(default)]
+    pub validations: Vec<ValidationRule>,
+    /// Number of validation rules removed by the last `editor_validation_clear` call.
+    #[serde(default)]
+    pub validations_removed: usize,
+    /// V5.1: optional source workbook sheet name.
+    #[serde(default)]
+    pub sheet: Option<String>,
+    /// V5.2 M5: cell comments keyed by `"r:c"` (1-based).
+    #[serde(default)]
+    pub comments: HashMap<String, String>,
+    /// V5.2 M5: cell hyperlinks keyed by `"r:c"` (1-based).
+    #[serde(default)]
+    pub links: HashMap<String, CellLink>,
+    /// V5.3 M4: workbook-level defined names (additive).
+    #[serde(default)]
+    pub defined_names: Vec<DefinedName>,
+    /// V5.3 M5: explicit column widths / row heights (additive).
+    #[serde(default)]
+    pub col_widths: HashMap<usize, f64>,
+    #[serde(default)]
+    pub row_heights: HashMap<usize, f64>,
+    /// V5.4 M6: floating in-sheet charts echoed after chart add / update / remove (additive).
+    #[serde(default)]
+    pub charts: Vec<SheetChart>,
+}
+
+/// V5.1: read-only workbook shell view returned by the four sheet_* commands.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct WorkbookView {
+    pub names: Vec<String>,
+    pub active: usize,
+    pub sheet: String,
+}
+
+// ---------------------------------------------------------------------------
+// Charts
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ChartAxis {
+    pub label: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    pub log: bool,
+    pub ticks: Option<Vec<f64>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ChartSeries {
+    pub name: String,
+    pub kind: String,
+    pub values: Vec<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub axis: Option<String>,
+    pub color_index: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub extra: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ChartRef {
+    pub kind: String,
+    pub value: f64,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ChartData {
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub title_key: String,
+    pub subtitle: String,
+    pub x: ChartAxis,
+    pub y: ChartAxis,
+    pub categories: Option<Vec<String>>,
+    pub series: Vec<ChartSeries>,
+    pub matrix: Option<Vec<Vec<f64>>>,
+    pub refs: Vec<ChartRef>,
+    pub meta: serde_json::Value,
+    pub notes: Vec<KeyMsg>,
+}
+
+/// V4.0: read-only source enumeration for the standalone draw window.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ChartSourceMeta {
+    pub has_result: bool,
+    pub result_variables: Vec<String>,
+    pub columns: Vec<String>,
+    pub default_variable: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ChartRequest {
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// V4.0: optional external numeric samples (CSV import); takes priority over AppState.
+    #[serde(default)]
+    pub values: Option<Vec<f64>>,
+    #[serde(default)]
+    pub source: String,
+    #[serde(default)]
+    pub variable: Option<String>,
+    #[serde(default)]
+    pub x_variable: Option<String>,
+    #[serde(default)]
+    pub column: Option<String>,
+    #[serde(default)]
+    pub bins: Option<usize>,
+    #[serde(default)]
+    pub kde: Option<bool>,
+    #[serde(default)]
+    pub cumulative: Option<bool>,
+    #[serde(default)]
+    pub sort: Option<String>,
+    #[serde(default)]
+    pub top_n: Option<usize>,
+    #[serde(default)]
+    pub palette: Option<String>,
+    #[serde(default)]
+    pub log_x: Option<bool>,
+    #[serde(default)]
+    pub log_y: Option<bool>,
+    #[serde(default)]
+    pub refs: Option<Vec<ChartRefReq>>,
+    #[serde(default)]
+    pub series_filter: Option<Vec<String>>,
+    #[serde(default)]
+    pub metric: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ChartRefReq {
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub value: Option<f64>,
+    #[serde(default)]
+    pub label: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ChartTypeInfo {
+    pub label_key: String,
+    pub sources: Vec<String>,
+    pub options: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ChartFamily {
+    pub id: String,
+    pub label_key: String,
+    pub types: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ChartSource {
+    pub id: String,
+    pub label_key: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct ChartCatalog {
+    pub sources: Vec<ChartSource>,
+    pub families: Vec<ChartFamily>,
+    pub types: BTreeMap<String, ChartTypeInfo>,
+    pub palettes: BTreeMap<String, Vec<String>>,
+}
