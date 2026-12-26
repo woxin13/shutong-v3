@@ -212,9 +212,14 @@ pub fn build_doc(inner: &AppInner) -> Value {
                 "row_heights": sm.map(|s| &s.row_heights).unwrap_or(&std::collections::HashMap::new()),
             });
             // V5.4 M5/M6: per-sheet pivot config and chart objects (optional, additive keys).
+            // V6.0 E3/E6/E7: tab color, protection state and inline sparklines.
             if let Some(s) = sm {
                 if let Some(p) = &s.pivot { sv["pivot"] = p.clone(); }
                 if !s.charts.is_empty() { sv["charts"] = json!(s.charts); }
+                if s.protected { sv["protected"] = json!(true); }
+                if !s.sparklines.is_empty() { sv["sparklines"] = json!(s.sparklines); }
+                let color = inner.workbook.colors.get(i).cloned().unwrap_or_default();
+                if !color.is_empty() { sv["color"] = json!(color); }
             }
             sv
         }).collect();
@@ -226,7 +231,8 @@ pub fn build_doc(inner: &AppInner) -> Value {
         let has_ann = !sm.comments.is_empty() || !sm.links.is_empty() || !sm.col_widths.is_empty() || !sm.row_heights.is_empty();
         let has_pivot = sm.pivot.is_some();
         let has_charts = !sm.charts.is_empty();
-        if has_ann || has_pivot || has_charts {
+        let has_v60 = sm.protected || !sm.sparklines.is_empty();
+        if has_ann || has_pivot || has_charts || has_v60 {
             if let Some(obj) = doc.as_object_mut() {
                 if has_ann {
                     obj.insert("comments".to_string(), comments_json(&sm.comments));
@@ -242,6 +248,9 @@ pub fn build_doc(inner: &AppInner) -> Value {
                 if has_charts {
                     obj.insert("charts".to_string(), json!(sm.charts));
                 }
+                // V6.0 E6/E7: single-sheet protection / sparklines (additive).
+                if sm.protected { obj.insert("protected".to_string(), json!(true)); }
+                if !sm.sparklines.is_empty() { obj.insert("sparklines".to_string(), json!(sm.sparklines)); }
             }
         }
     }
@@ -381,7 +390,18 @@ fn sheet_from_doc(v: &Value) -> Option<sheet::SheetModel> {
     if let Some(ch) = v.get("charts") {
         if let Ok(x) = serde_json::from_value::<Vec<crate::model::SheetChart>>(ch.clone()) { sm.charts = x; }
     }
+    // V6.0 E6/E7: protection state and inline sparklines (V1.4 projects have neither).
+    if let Some(p) = v.get("protected").and_then(|x| x.as_bool()) { sm.protected = p; }
+    if let Some(sp) = v.get("sparklines") {
+        if let Ok(x) = serde_json::from_value::<Vec<crate::model::SheetSpark>>(sp.clone()) { sm.sparklines = x; }
+    }
     Some(sm)
+}
+
+/// V6.0 E3: normalise a persisted tab colour (empty or `#RRGGBB`).
+fn parse_tab_color(v: &Value) -> String {
+    let s = v.as_str().unwrap_or("").trim();
+    if s.is_empty() || sheet::is_hex_color(s) { s.to_string() } else { String::new() }
 }
 
 pub fn open_from_doc(inner: &mut AppInner, doc: &Value, project_path: &str, data_path: &Path) -> AppResult<ProjectOpen> {
@@ -635,7 +655,14 @@ pub fn open_from_doc(inner: &mut AppInner, doc: &Value, project_path: &str, data
             if !models.is_empty() {
                 let active = wb.get("activeSheet").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
                 let active = active.min(models.len() - 1);
-                inner.workbook = crate::state::WorkbookModel { sheets: models, names, active };
+                let colors: Vec<String> = if let Some(arr) = wb.get("colors").and_then(|v| v.as_array()) {
+                    (0..models.len()).map(|i| arr.get(i).map(parse_tab_color).unwrap_or_default()).collect()
+                } else {
+                    sheets.iter().take(models.len())
+                        .map(|sv| sv.get("color").map(parse_tab_color).unwrap_or_default())
+                        .collect()
+                };
+                inner.workbook = crate::state::WorkbookModel { sheets: models, names, active, colors };
                 inner.edit = Some(inner.workbook.sheets[active].clone());
             }
         }
@@ -657,6 +684,8 @@ pub fn open_from_doc(inner: &mut AppInner, doc: &Value, project_path: &str, data
     inner.pending_row_heights.clear();
     inner.pending_pivot = None;
     inner.pending_charts.clear();
+    inner.pending_protected = false;
+    inner.pending_sparklines.clear();
     if doc.get("workbook").is_none() {
         if let Some(c) = doc.get("comments") { inner.pending_comments = parse_comments(c); }
         if let Some(l) = doc.get("links") { inner.pending_links = parse_links(l); }
@@ -673,8 +702,17 @@ pub fn open_from_doc(inner: &mut AppInner, doc: &Value, project_path: &str, data
         if let Some(ch) = doc.get("charts") {
             inner.pending_charts = serde_json::from_value::<Vec<crate::model::SheetChart>>(ch.clone()).unwrap_or_default();
         }
+        // V6.0 E6/E7: single-sheet protection / sparklines (staged for `editor_open`).
+        if let Some(p) = doc.get("protected").and_then(|v| v.as_bool()) {
+            inner.pending_protected = p;
+        }
+        if let Some(sp) = doc.get("sparklines") {
+            inner.pending_sparklines = serde_json::from_value::<Vec<crate::model::SheetSpark>>(sp.clone()).unwrap_or_default();
+        }
         let pp = inner.pending_pivot.clone();
         let pc = inner.pending_charts.clone();
+        let pprot = inner.pending_protected;
+        let psp = inner.pending_sparklines.clone();
         if let Some(sm) = inner.edit.as_mut() {
             sm.comments.extend(inner.pending_comments.clone());
             sm.links.extend(inner.pending_links.clone());
@@ -682,6 +720,8 @@ pub fn open_from_doc(inner: &mut AppInner, doc: &Value, project_path: &str, data
             sm.row_heights.extend(inner.pending_row_heights.clone());
             if let Some(p) = pp { sm.pivot = Some(p); }
             if !pc.is_empty() { sm.charts = pc; }
+            if pprot { sm.protected = true; }
+            if !psp.is_empty() { sm.sparklines = psp; }
         }
     }
     inner.result_sheet_passthrough = match doc.get("result_sheet") {

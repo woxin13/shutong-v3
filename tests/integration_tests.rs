@@ -1,14 +1,17 @@
 //! Integration tests: state transitions, engine pipeline, export, project, charts, editor.
 
 use serde_json::json;
+use shutong_v3::cmd;
+use shutong_v3::error::AppResult;
 use shutong_v3::engine;
 use shutong_v3::export;
 use shutong_v3::model::*;
 use shutong_v3::project;
-use shutong_v3::state::{make_meta, AppInner};
+use shutong_v3::state::{make_meta, AppInner, AppState};
 use shutong_v3::{chart, sheet};
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
 
 fn tmp_dir(tag: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("shutong_it_{}_{}", tag, std::process::id()));
@@ -665,7 +668,7 @@ fn v43_four_cf_commands_registered_and_patch_contract() {
     assert!(cmd.contains("g.raw_edit.as_mut()"));
     // Cargo.toml dependency list unchanged (16 crates, no new packages)
     let toml = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")).unwrap();
-    assert!(toml.contains("version = \"5.3.0\""));
+    assert!(toml.contains(&format!("version = \"{}\"", env!("CARGO_PKG_VERSION"))));
     assert!(toml.contains("rust_xlsxwriter = \"0.79\""));
 }
 
@@ -720,7 +723,7 @@ fn v44_raw_cf_remove_and_move_commands_registered() {
     assert!(cmd.contains("pub fn raw_cf_move(state: State<'_, AppState>, id: u32, dir: String) -> AppResult<EditorPatch>"));
     assert!(cmd.contains("g.raw_edit.as_mut()"));
     let toml = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")).unwrap();
-    assert!(toml.contains("version = \"5.3.0\""));
+    assert!(toml.contains(&format!("version = \"{}\"", env!("CARGO_PKG_VERSION"))));
 }
 
 #[test]
@@ -756,7 +759,7 @@ fn v51_six_shell_commands_registered_and_version() {
     }
     assert!(cmd.contains("recalculate_in_workbook"));
     let toml = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")).unwrap();
-    assert!(toml.contains("version = \"5.3.0\""));
+    assert!(toml.contains(&format!("version = \"{}\"", env!("CARGO_PKG_VERSION"))));
 }
 
 fn v51_book(names: &[&str], rows: &[Vec<Vec<String>>]) -> shutong_v3::state::WorkbookModel {
@@ -766,6 +769,7 @@ fn v51_book(names: &[&str], rows: &[Vec<Vec<String>>]) -> shutong_v3::state::Wor
         sheets: rows.iter().map(|r| sheet::SheetModel::from_raw(cols.clone(), r)).collect(),
         names: names.iter().map(|n| n.to_string()).collect(),
         active: 0,
+        colors: vec![String::new(); names.len()],
     }
 }
 
@@ -862,7 +866,7 @@ fn v52_seven_commands_registered_and_version() {
         assert!(cmd.contains(&format!("pub fn {}(", name)), "missing command: {}", name);
     }
     let toml = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")).unwrap();
-    assert!(toml.contains("version = \"5.3.0\""));
+    assert!(toml.contains(&format!("version = \"{}\"", env!("CARGO_PKG_VERSION"))));
 }
 
 fn v52_sheet(rows: &[Vec<&str>]) -> sheet::SheetModel {
@@ -989,7 +993,7 @@ fn v53_eight_commands_registered_and_version() {
         assert!(cmd.contains(&format!("pub fn {}(", name)), "missing command: {}", name);
     }
     let toml = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml")).unwrap();
-    assert!(toml.contains("version = \"5.3.0\""));
+    assert!(toml.contains(&format!("version = \"{}\"", env!("CARGO_PKG_VERSION"))));
 }
 
 #[test]
@@ -1073,4 +1077,426 @@ fn v53_dimensions_and_stproj_defined_names_persistence() {
     assert!(opened.ok);
     assert_eq!(reopened.defined_names.len(), 1, "defined_names restored");
     assert_eq!(reopened.defined_names[0].name, "Key");
+}
+
+// ---------------------------------------------------------------------------
+// V6.0 Excel capability integration tests (E1 / E3 / E6 / E7 / E8 / E9 / D-14)
+// ---------------------------------------------------------------------------
+
+fn v60_state(inner: AppInner, dir: &std::path::Path) -> AppState {
+    AppState {
+        inner: Arc::new(Mutex::new(inner)),
+        cancel: Arc::new(AtomicBool::new(false)),
+        running: Arc::new(AtomicBool::new(false)),
+        prefs_dir: dir.join("prefs"),
+        selftest: false,
+        guismoke: false,
+    }
+}
+
+/// Build a `tauri::State` borrow for invoking the real `#[tauri::command]` functions.
+/// `tauri::State<'a, T>` is a single-field newtype around `&'a T` with no public ctor.
+fn v60_s<'a>(st: &'a AppState) -> tauri::State<'a, AppState> {
+    unsafe { std::mem::transmute::<&'a AppState, tauri::State<'a, AppState>>(st) }
+}
+
+fn v60_setup(tag: &str, rows: &[Vec<&str>]) -> (AppState, PathBuf, PathBuf) {
+    let (mut inner, dir, csv) = setup(tag);
+    let sm = v52_sheet(rows);
+    inner.edit = Some(sm.clone());
+    inner.workbook.sheets = vec![sm];
+    inner.workbook.names = vec!["Sheet1".into()];
+    inner.workbook.colors = vec![String::new()];
+    inner.workbook.active = 0;
+    (v60_state(inner, &dir), dir, csv)
+}
+
+#[test]
+fn v60_remove_duplicates_both_sheets_and_single_step_undo() {
+    let (st, _dir, _csv) = v60_setup("v60_dup1", &[
+        vec!["A", "x"], vec!["A", "y"], vec!["A", "z"], vec!["B", "tail"],
+    ]);
+    {
+        let mut g = st.inner.lock().unwrap();
+        let sm = g.edit.as_mut().unwrap();
+        sm.style_range(0, 0, 0, 0, &json!({"bold": true}));
+        sm.set_comment(3, 1, "tail note");
+        sm.chart_add(3, 2, 420.0, 260.0, "bar", "A1:B4", "C").unwrap();
+    }
+    let p = cmd::editor_remove_duplicates(v60_s(&st), 1, 1, 4, 2, vec![1], false).unwrap();
+    assert!(p.ok);
+    assert_eq!(p.duplicates_removed, 2);
+    {
+        let g = st.inner.lock().unwrap();
+        let sm = g.edit.as_ref().unwrap();
+        assert_eq!(sm.page(0, 10).rows[0].cells[0], "A");
+        assert_eq!(sm.page(0, 10).rows[0].cells[1], "x");
+        assert_eq!(sm.page(0, 10).rows[1].cells[0], "B");
+        assert_eq!(sm.page(0, 10).rows[1].cells[1], "tail");
+        assert_eq!(sm.styles[0][0].bold, true, "style of first kept row");
+        assert_eq!(sm.comments.get(&(1, 1)).map(String::as_str), Some("tail note"));
+        assert_eq!(sm.charts[0].anchor_row, 1, "chart anchor follows deleted rows");
+    }
+    let undo = cmd::editor_undo(v60_s(&st)).unwrap();
+    assert!(undo.ok);
+    {
+        let g = st.inner.lock().unwrap();
+        let sm = g.edit.as_ref().unwrap();
+        assert_eq!(sm.page(0, 10).rows[1].cells[1], "y");
+        assert_eq!(sm.page(0, 10).rows[2].cells[1], "z");
+        assert_eq!(sm.styles[0][0].bold, true);
+        assert_eq!(sm.comments.get(&(3, 1)).map(String::as_str), Some("tail note"));
+        assert_eq!(sm.charts[0].anchor_row, 3);
+    }
+    // Raw drawer uses the same implementation without protection guard.
+    {
+        let mut g = st.inner.lock().unwrap();
+        g.raw_edit = Some(v52_sheet(&[vec!["A", "x"], vec!["A", "y"], vec!["B", "z"]]));
+    }
+    let rp = cmd::raw_remove_duplicates(v60_s(&st), 1, 1, 3, 2, vec![1], false).unwrap();
+    assert_eq!(rp.duplicates_removed, 1);
+    assert_eq!(cmd::raw_undo(v60_s(&st)).unwrap().ok, true);
+}
+
+#[test]
+fn v60_remove_duplicates_validation_and_header_switch() {
+    let (st, _dir, _csv) = v60_setup("v60_dup2", &[
+        vec!["A", "h"], vec!["A", "1"], vec!["B", "2"], vec!["B", "3"],
+    ]);
+    let e = cmd::editor_remove_duplicates(v60_s(&st), 1, 1, 4, 2, vec![], false).unwrap_err();
+    assert_eq!(e.message, "请至少选择一列作为判定依据");
+    let e = cmd::editor_remove_duplicates(v60_s(&st), 1, 1, 4, 2, vec![3], false).unwrap_err();
+    assert_eq!(e.message, "判定列超出选区范围");
+    let with_header = cmd::editor_remove_duplicates(v60_s(&st), 1, 1, 4, 2, vec![1], true).unwrap();
+    assert_eq!(with_header.duplicates_removed, 1, "header kept + first A + first B");
+    assert!(cmd::editor_undo(v60_s(&st)).unwrap().ok);
+    let no_header = cmd::editor_remove_duplicates(v60_s(&st), 1, 1, 4, 2, vec![1], false).unwrap();
+    assert_eq!(no_header.duplicates_removed, 2, "header row participates in dedup");
+}
+
+#[test]
+fn v60_sheet_set_color_and_workbook_colors_sync() {
+    let (st, dir, csv) = v60_setup("v60_color", &[vec!["k", "v"], vec!["1", "2"]]);
+    let e = cmd::sheet_set_color(v60_s(&st), 0, "#GGGGGG".into()).unwrap_err();
+    assert_eq!(e.message, "工作表标签颜色无效（应为 #RRGGBB 或空串）");
+    let e = cmd::sheet_set_color(v60_s(&st), 9, "#FF0000".into()).unwrap_err();
+    assert_eq!(e.message, "工作表不存在");
+    let v = cmd::sheet_set_color(v60_s(&st), 0, "#FF0000".into()).unwrap();
+    assert_eq!(v.colors, vec!["#FF0000"]);
+    assert_eq!(v.colors.len(), v.names.len());
+
+    let v = cmd::sheet_add(v60_s(&st), "S2".into()).unwrap();
+    assert_eq!(v.colors, vec!["#FF0000", ""]);
+    cmd::sheet_set_color(v60_s(&st), 1, "#00FF00".into()).unwrap();
+    let v = cmd::sheet_copy(v60_s(&st), 1).unwrap();
+    assert_eq!(v.colors, vec!["#FF0000", "#00FF00", "#00FF00"]);
+    let v = cmd::sheet_rename(v60_s(&st), 2, "S3".into()).unwrap();
+    assert_eq!(v.colors.len(), v.names.len());
+    let v = cmd::sheet_move(v60_s(&st), 0, 2).unwrap();
+    assert_eq!(v.colors[v.names.iter().position(|n| n == "Sheet1").unwrap()], "#FF0000");
+    assert_eq!(v.colors.len(), v.names.len());
+    let v = cmd::sheet_remove(v60_s(&st), 0).unwrap();
+    assert_eq!(v.colors.len(), v.names.len());
+    let v = cmd::sheet_switch(v60_s(&st), 0).unwrap();
+    assert_eq!(v.colors.len(), v.names.len());
+
+    let path = dir.join("v60_color.stproj");
+    {
+        let mut g = st.inner.lock().unwrap();
+        project::save_project(&mut g, &path).unwrap();
+    }
+    let doc = project::read_doc(&path).unwrap();
+    let saved_colors: Vec<String> = doc["workbook"]["sheets"].as_array().unwrap()
+        .iter().map(|sv| sv.get("color").and_then(|c| c.as_str()).unwrap_or("").to_string()).collect();
+    assert_eq!(saved_colors.len(), doc["workbook"]["sheets"].as_array().unwrap().len());
+    assert!(saved_colors.iter().any(|c| c == "#FF0000"));
+    let mut inner2 = new_inner(&dir);
+    let opened = project::open_from_doc(&mut inner2, &doc, path.to_str().unwrap(), &csv).unwrap();
+    assert!(opened.ok);
+    assert_eq!(inner2.workbook.colors, saved_colors);
+}
+
+#[test]
+fn v60_sheet_protect_guard_all_write_paths_and_readonly() {
+    let (st, dir, _csv) = v60_setup("v60_protect", &[vec!["k", "v"], vec!["1", "2"]]);
+    {
+        let mut g = st.inner.lock().unwrap();
+        run_engine(&mut g);
+    }
+    let meta = cmd::editor_open(v60_s(&st)).unwrap();
+    assert!(!meta.protected);
+    let p = cmd::editor_sheet_protect(v60_s(&st), true).unwrap();
+    assert_eq!(p.protected, true);
+    assert_eq!(st.inner.lock().unwrap().edit.as_ref().unwrap().protected, true);
+
+    let writes: Vec<AppResult<EditorPatch>> = vec![
+        cmd::editor_set(v60_s(&st), 1, 1, "9".into()),
+        cmd::editor_set_range(v60_s(&st), 1, 1, vec![vec!["9".into()]], None, None, None),
+        cmd::editor_clear_range(v60_s(&st), 1, 1, 1, 1),
+        cmd::editor_replace_all(v60_s(&st), "1".into(), "9".into(), false),
+        cmd::editor_replace_adv(v60_s(&st), "1".into(), "9".into(), false, "text".into(), false),
+        cmd::editor_insert_rows(v60_s(&st), 2, 1),
+        cmd::editor_delete_rows(v60_s(&st), 1, 1),
+        cmd::editor_insert_cols(v60_s(&st), 2, 1),
+        cmd::editor_delete_cols(v60_s(&st), 1, 1),
+        cmd::editor_col_width(v60_s(&st), 1, 120.0),
+        cmd::editor_row_height(v60_s(&st), 1, 40.0),
+        cmd::editor_autofit_col(v60_s(&st), 1),
+        cmd::editor_autofit_row(v60_s(&st), 1),
+        cmd::editor_dimensions_reset(v60_s(&st)),
+        cmd::editor_freeze(v60_s(&st), 1, 1),
+        cmd::editor_undo(v60_s(&st)),
+        cmd::editor_redo(v60_s(&st)),
+        cmd::editor_style(v60_s(&st), 1, 1, 1, 1, json!({"bold": true})),
+        cmd::editor_border(v60_s(&st), 1, 1, 1, 1, "all".into(), "#000000".into(), "solid".into()),
+        cmd::editor_merge(v60_s(&st), 1, 1, 2, 2, false),
+        cmd::editor_format_painter(v60_s(&st), vec![1, 1, 1, 1], vec![2, 2, 2, 2]),
+        cmd::editor_fill(v60_s(&st), vec![1, 1, 1, 1], vec![2, 2, 2, 2], None),
+        cmd::editor_validation_add(v60_s(&st), 1, 1, 2, 1, "list".into(), vec!["a".into()], None, None, false, String::new(), None),
+        cmd::editor_validation_clear(v60_s(&st), 1, 1, 2, 1),
+        cmd::editor_cf_add(v60_s(&st), "databar".into(), 1, 1, 2, 1, None, None, None, None, None),
+        cmd::editor_cf_add_adv(v60_s(&st), 1, 1, 2, 1, "topn".into(), None, None, None, Some(3), None, None),
+        cmd::editor_cf_clear(v60_s(&st), 1, 1, 2, 1),
+        cmd::editor_cf_remove(v60_s(&st), 1),
+        cmd::editor_cf_move(v60_s(&st), 1, "up".into()),
+        cmd::editor_comment_set(v60_s(&st), 1, 1, "note".into()),
+        cmd::editor_link_set(v60_s(&st), 1, 1, "https://example.com".into(), None),
+        cmd::editor_sort(v60_s(&st), 1, 1, 2, 2, 1, true),
+        cmd::editor_sort_multi(v60_s(&st), 1, 1, 2, 2, vec![SortKey { col: 1, asc: true }], false),
+        cmd::editor_remove_duplicates(v60_s(&st), 1, 1, 2, 2, vec![1], false),
+        cmd::editor_chart_add(v60_s(&st), 1, 1, 420.0, 260.0, "bar".into(), "A1:B2".into(), String::new()),
+        cmd::editor_chart_update(v60_s(&st), 1, json!({"title": "x"})),
+        cmd::editor_chart_remove(v60_s(&st), 1),
+        cmd::editor_spark_add(v60_s(&st), 1, 3, "A1:A2".into(), "line".into(), "#FF0000".into(), None),
+        cmd::editor_spark_remove(v60_s(&st), 1),
+    ];
+    assert_eq!(cmd::editor_pivot_set(v60_s(&st), Some(json!({"rows": ["k"]}))).unwrap_err().message, "工作表受保护");
+    assert!(writes.len() >= 12);
+    for (i, r) in writes.iter().enumerate() {
+        let e = r.as_ref().err().unwrap_or_else(|| panic!("command #{} should be blocked", i));
+        assert_eq!(e.message, "工作表受保护", "command #{} error", i);
+    }
+    assert!(cmd::editor_apply(v60_s(&st)).is_err(), "editor_apply is a write path");
+
+    // Read-only / control commands remain available.
+    assert!(cmd::editor_page(v60_s(&st), None, None).unwrap().protected);
+    let _ = cmd::editor_find(v60_s(&st), "1".into(), false).unwrap();
+    let _ = cmd::editor_find_adv(v60_s(&st), "1".into(), false, "text".into(), false).unwrap();
+    let _ = cmd::export_edited(v60_s(&st), "csv".into(), Some(dir.to_str().unwrap().into()), Some("prot".into())).unwrap();
+    let _ = cmd::export_workbook_xlsx(v60_s(&st), Some(dir.to_str().unwrap().into()), Some("prot".into())).unwrap();
+    let _ = cmd::sheet_switch(v60_s(&st), 0).unwrap();
+
+    assert_eq!(cmd::editor_sheet_protect(v60_s(&st), false).unwrap().protected, false);
+    assert!(cmd::editor_set(v60_s(&st), 1, 1, "9".into()).unwrap().ok);
+}
+
+#[test]
+fn v60_spark_add_remove_validation_and_row_remap() {
+    let (st, _dir, _csv) = v60_setup("v60_spark", &[
+        vec!["1"], vec!["2"], vec!["3"], vec!["4"], vec!["5"], vec!["6"],
+    ]);
+    let _ = cmd::editor_insert_cols(v60_s(&st), 6, 2).unwrap();
+    let bad = cmd::editor_spark_add(v60_s(&st), 2, 3, "A1:C3".into(), "line".into(), "#FF0000".into(), None).unwrap_err();
+    assert_eq!(bad.message, "迷你图数据范围无效（仅支持本表单行或单列，如 B2:B13）");
+    let bad = cmd::editor_spark_add(v60_s(&st), 2, 3, "Sheet1!A1:A5".into(), "line".into(), "#FF0000".into(), None).unwrap_err();
+    assert_eq!(bad.message, "迷你图数据范围无效（仅支持本表单行或单列，如 B2:B13）");
+    let bad = cmd::editor_spark_add(v60_s(&st), 2, 3, "A1:A66".into(), "line".into(), "#FF0000".into(), None).unwrap_err();
+    assert_eq!(bad.message, "迷你图数据范围不能超过 64 个点");
+    let bad = cmd::editor_spark_add(v60_s(&st), 2, 2, "B2:B5".into(), "line".into(), "#FF0000".into(), None).unwrap_err();
+    assert_eq!(bad.message, "迷你图数据范围与放置单元格重叠");
+    let bad = cmd::editor_spark_add(v60_s(&st), 2, 3, "A1:A5".into(), "pie".into(), "#FF0000".into(), None).unwrap_err();
+    assert_eq!(bad.message, "不支持的迷你图类型（line/column）");
+    let bad = cmd::editor_spark_add(v60_s(&st), 2, 3, "A1:A5".into(), "line".into(), "red".into(), None).unwrap_err();
+    assert_eq!(bad.message, "迷你图颜色无效（应为 #RRGGBB）");
+
+    let p = cmd::editor_spark_add(v60_s(&st), 2, 6, "A1:A5".into(), "line".into(), "#FF0000".into(), Some(true)).unwrap();
+    assert_eq!(p.sparklines.len(), 1);
+    assert_eq!(p.sparklines[0].id, 1);
+    assert_eq!((p.sparklines[0].r, p.sparklines[0].c), (2, 6));
+    assert_eq!(p.sparklines[0].range, "A1:A5");
+    assert_eq!(p.sparklines[0].markers, true);
+    let p = cmd::editor_spark_add(v60_s(&st), 3, 6, "B2:F2".into(), "column".into(), "#00FF00".into(), None).unwrap();
+    assert_eq!(p.sparklines.len(), 2);
+    assert_eq!(p.sparklines[1].id, 2);
+    assert_eq!(p.sparklines[1].kind, "column");
+    assert_eq!(cmd::editor_spark_remove(v60_s(&st), 1).unwrap().sparklines.len(), 1);
+    assert_eq!(cmd::editor_spark_remove(v60_s(&st), 999).unwrap_err().message, "迷你图不存在");
+    let p = cmd::editor_spark_add(v60_s(&st), 2, 6, "A1:A5".into(), "line".into(), "#0000FF".into(), None).unwrap();
+    assert_eq!(p.sparklines.last().unwrap().id, 3, "id never reused");
+
+    // Insert a row before the sparkline placement/range, then delete the placement row.
+    let p = cmd::editor_insert_rows(v60_s(&st), 2, 1).unwrap();
+    let sp = p.sparklines.iter().find(|s| s.id == 2).unwrap();
+    assert_eq!((sp.r, sp.c), (4, 6));
+    assert_eq!(sp.range, "B3:F3");
+    let p = cmd::editor_delete_rows(v60_s(&st), 4, 1).unwrap();
+    assert!(p.sparklines.iter().all(|s| s.id != 2), "out-of-range sparkline removed");
+    let p = cmd::editor_undo(v60_s(&st)).unwrap();
+    assert!(p.sparklines.iter().any(|s| s.id == 2), "one-step undo restores sparkline");
+
+    // Cap of 200 sparklines per sheet.
+    {
+        let mut g = st.inner.lock().unwrap();
+        let sm = g.edit.as_mut().unwrap();
+        sm.sparklines.clear();
+        for id in 1..=200u32 {
+            sm.sparklines.push(SheetSpark { id, r: 2, c: 6, range: "A1:A5".into(), kind: "line".into(), color: "#FF0000".into(), markers: false });
+        }
+    }
+    assert_eq!(cmd::editor_spark_add(v60_s(&st), 2, 6, "A1:A5".into(), "line".into(), "#FF0000".into(), None).unwrap_err().message,
+               "迷你图数量超过上限 200");
+}
+
+#[test]
+fn v60_cell_style_extras_and_raw_style_guard() {
+    let (st, _dir, _csv) = v60_setup("v60_style", &[vec!["k", "v"], vec!["1", "2"]]);
+    let p = cmd::editor_style(v60_s(&st), 1, 1, 1, 1, json!({
+        "wrap": true, "underline": true, "indent": 9, "valign": "middle",
+        "font": "微软雅黑", "font_size": 50.0,
+    })).unwrap();
+    assert!(p.ok);
+    {
+        let g = st.inner.lock().unwrap();
+        let st0 = &g.edit.as_ref().unwrap().styles[0][0];
+        assert!(st0.wrap && st0.underline);
+        assert_eq!(st0.indent, 5);
+        assert_eq!(st0.valign, "middle");
+        assert_eq!(st0.font, "微软雅黑");
+        assert_eq!(st0.font_size, 36.0);
+    }
+    cmd::editor_style(v60_s(&st), 2, 1, 2, 1, json!({
+        "valign": "diagonal", "font": "Comic Sans MS", "font_size": 3.0,
+    })).unwrap();
+    {
+        let g = st.inner.lock().unwrap();
+        let st1 = &g.edit.as_ref().unwrap().styles[1][0];
+        assert_eq!(st1.valign, "");
+        assert_eq!(st1.font, "");
+        assert_eq!(st1.font_size, 8.0);
+    }
+    {
+        let mut g = st.inner.lock().unwrap();
+        g.raw_edit = Some(v52_sheet(&[vec!["1"], vec!["2"]]));
+    }
+    let p = cmd::raw_style(v60_s(&st), 1, 1, 1, 1, json!({
+        "wrap": true, "underline": true, "indent": 2, "valign": "top",
+    })).unwrap();
+    assert!(p.ok);
+    assert_eq!(st.inner.lock().unwrap().raw_edit.as_ref().unwrap().styles[0][0].indent, 2);
+    assert!(cmd::raw_style(v60_s(&st), 1, 1, 1, 1, json!({"font": "宋体"})).is_err());
+    assert!(cmd::raw_style(v60_s(&st), 1, 1, 1, 1, json!({"font_size": 12})).is_err());
+    assert!(cmd::raw_style(v60_s(&st), 1, 1, 1, 1, json!({"numfmt": "0.00"})).is_err());
+}
+
+#[test]
+fn v60_stproj_optional_keys_roundtrip_v14_compat() {
+    let (st, dir, csv) = v60_setup("v60_proj", &[vec!["k", "v"], vec!["1", "2"]]);
+    cmd::editor_style(v60_s(&st), 1, 1, 1, 1, json!({"wrap": true, "indent": 3, "valign": "bottom", "font": "Consolas", "font_size": 14.0})).unwrap();
+    cmd::sheet_set_color(v60_s(&st), 0, "#123456".into()).unwrap();
+    cmd::editor_spark_add(v60_s(&st), 1, 3, "A1:A2".into(), "column".into(), "#ABCDEF".into(), Some(true)).unwrap();
+    cmd::editor_sheet_protect(v60_s(&st), true).unwrap();
+    let path = dir.join("v60_roundtrip.stproj");
+    {
+        let mut g = st.inner.lock().unwrap();
+        project::save_project(&mut g, &path).unwrap();
+    }
+    let doc = project::read_doc(&path).unwrap();
+    let sv = &doc["workbook"]["sheets"][0];
+    assert_eq!(sv["protected"], json!(true));
+    assert_eq!(sv["color"], json!("#123456"));
+    assert_eq!(sv["sparklines"].as_array().unwrap().len(), 1);
+    assert_eq!(sv["styles"][0][0]["wrap"], json!(true));
+    assert_eq!(sv["styles"][0][0]["indent"], json!(3));
+    assert_eq!(sv["styles"][0][0]["font"], json!("Consolas"));
+
+    let mut inner2 = new_inner(&dir);
+    let opened = project::open_from_doc(&mut inner2, &doc, path.to_str().unwrap(), &csv).unwrap();
+    assert!(opened.ok);
+    assert_eq!(inner2.workbook.colors, vec!["#123456"]);
+    let sm = &inner2.workbook.sheets[0];
+    assert!(sm.protected);
+    assert_eq!(sm.sparklines.len(), 1);
+    assert_eq!(sm.sparklines[0].range, "A1:A2");
+    assert!(sm.styles[0][0].wrap);
+    assert_eq!(sm.styles[0][0].font_size, 14.0);
+
+    // Old V1.4-style project without any of the optional V6.0 keys loads cleanly.
+    let mut legacy = doc.clone();
+    for key in ["protected", "sparklines", "color", "pivot", "charts", "defined_names"] {
+        if let Some(obj) = legacy["workbook"]["sheets"][0].as_object_mut() { obj.remove(key); }
+        if let Some(obj) = legacy.as_object_mut() { obj.remove(key); }
+    }
+    let legacy_path = dir.join("v60_legacy.stproj");
+    std::fs::write(&legacy_path, legacy.to_string()).unwrap();
+    let legacy_doc = project::read_doc(&legacy_path).unwrap();
+    let mut inner3 = new_inner(&dir);
+    let opened = project::open_from_doc(&mut inner3, &legacy_doc, legacy_path.to_str().unwrap(), &csv).unwrap();
+    assert!(opened.ok);
+    assert!(!inner3.workbook.sheets[0].protected);
+    assert!(inner3.workbook.sheets[0].sparklines.is_empty());
+    assert_eq!(inner3.workbook.colors, vec![String::new()]);
+}
+
+#[test]
+fn v60_remap_after_dim_change_covers_cf_validations_charts() {
+    let (st, _dir, _csv) = v60_setup("v60_remap", &[
+        vec!["a", "b", "c"], vec!["1", "2", "3"], vec!["4", "5", "6"],
+        vec!["7", "8", "9"], vec!["0", "0", "0"],
+    ]);
+    {
+        let mut g = st.inner.lock().unwrap();
+        let sm = g.edit.as_mut().unwrap();
+        sm.merges.push([3, 2, 4, 3]);
+        sm.comments.insert((3, 2), "c".into());
+        sm.links.insert((3, 2), CellLink { display: None, url: "https://x.test".into(), tooltip: None });
+        sm.cf_rules.push(CfRule { id: 1, kind: "databar".into(), range: [3, 1, 4, 2], ..Default::default() });
+        sm.validations.push(ValidationRule { range: [3, 1, 4, 2], kind: "list".into(), items: vec!["1".into()], ..Default::default() });
+        // 0-based anchor (3, 2) = 1-based row 4, col 3
+        sm.chart_add(3, 2, 420.0, 260.0, "bar", "A1:C5", "T").unwrap();
+        sm.spark_add(5, 4, "A4:A5", "line", "#FF0000", false).unwrap();
+    }
+    // Insert one row at 0-based 2 → everything at/after row 2 shifts +1.
+    let _ = cmd::editor_insert_rows(v60_s(&st), 3, 1).unwrap();
+    {
+        let g = st.inner.lock().unwrap();
+        let sm = g.edit.as_ref().unwrap();
+        assert_eq!(sm.merges[0], [4, 2, 5, 3]);
+        assert!(sm.comments.contains_key(&(4, 2)));
+        assert!(sm.links.contains_key(&(4, 2)));
+        assert_eq!(sm.cf_rules[0].range, [4, 1, 5, 2]);
+        assert_eq!(sm.validations[0].range, [4, 1, 5, 2]);
+        assert_eq!(sm.charts[0].anchor_row, 4);
+        assert_eq!(sm.sparklines[0].r, 6);
+        assert_eq!(sm.sparklines[0].range, "A5:A6");
+    }
+    // Delete the inserted row → coordinates return; objects in the deleted row disappear.
+    let _ = cmd::editor_delete_rows(v60_s(&st), 3, 1).unwrap();
+    {
+        let g = st.inner.lock().unwrap();
+        let sm = g.edit.as_ref().unwrap();
+        assert_eq!(sm.merges[0], [3, 2, 4, 3]);
+        assert!(sm.comments.contains_key(&(3, 2)));
+        assert_eq!(sm.cf_rules[0].range, [3, 1, 4, 2]);
+        assert_eq!(sm.validations[0].range, [3, 1, 4, 2]);
+        assert_eq!(sm.charts[0].anchor_row, 3);
+        assert_eq!(sm.sparklines[0].r, 5);
+        assert_eq!(sm.sparklines[0].range, "A4:A5");
+    }
+    // Column insertion shifts column coordinates and collapses CF/validation ranges consistently.
+    let _ = cmd::editor_insert_cols(v60_s(&st), 2, 1).unwrap();
+    {
+        let g = st.inner.lock().unwrap();
+        let sm = g.edit.as_ref().unwrap();
+        assert_eq!(sm.merges[0], [3, 3, 4, 4]);
+        assert!(sm.comments.contains_key(&(3, 3)));
+        assert!(sm.links.contains_key(&(3, 3)));
+        assert_eq!(sm.cf_rules[0].range, [3, 2, 4, 3]);
+        assert_eq!(sm.validations[0].range, [3, 2, 4, 3]);
+        assert_eq!(sm.charts[0].anchor_col, 3);
+        assert_eq!((sm.sparklines[0].r, sm.sparklines[0].c), (5, 5));
+    }
+    let p = cmd::editor_undo(v60_s(&st)).unwrap();
+    assert!(p.ok);
+    let g = st.inner.lock().unwrap();
+    assert_eq!(g.edit.as_ref().unwrap().merges[0], [3, 2, 4, 3]);
 }

@@ -10,6 +10,11 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
+/// Mirror `export::short_version()` (`6.0.0` → `6.0`) without hardcoding a release.
+fn short_version() -> String {
+    env!("CARGO_PKG_VERSION").split('.').take(2).collect::<Vec<_>>().join(".")
+}
+
 fn tmp_dir(tag: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("shutong_ex_{}_{}", tag, std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
@@ -153,7 +158,7 @@ fn xlsx_doc_properties_follow_run_meta_algorithm() {
     assert!(core.contains("mode=algorithm"), "keywords missing mode: {}", core);
     assert!(core.contains("n=300") && core.contains("seed=42"), "keywords missing n/seed: {}", core);
     assert!(core.contains("algorithm=利润模型"), "keywords missing algorithm: {}", core);
-    assert!(core.contains("<dc:creator>数统 V5.3</dc:creator>"), "creator missing: {}", core);
+    assert!(core.contains(&format!("<dc:creator>数统 V{}</dc:creator>", short_version())), "creator missing: {}", core);
 }
 
 #[test]
@@ -175,7 +180,7 @@ fn xlsx_doc_properties_follow_run_meta_formula() {
     assert!(core.contains("mode=formula"), "core: {}", core);
     assert!(core.contains("n=250") && core.contains("seed=9"), "core: {}", core);
     assert!(core.contains("<dc:title>数统结果_公式_test</dc:title>"), "core: {}", core);
-    assert!(core.contains("<dc:creator>数统 V5.3</dc:creator>"), "core: {}", core);
+    assert!(core.contains(&format!("<dc:creator>数统 V{}</dc:creator>", short_version())), "core: {}", core);
     // samples sheet carries the formula output variable
     let mut wb = open_workbook_auto(Path::new(&out.files[0])).unwrap();
     let range = wb.worksheet_range("抽样明细").unwrap();

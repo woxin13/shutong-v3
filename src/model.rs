@@ -767,6 +767,28 @@ pub struct SheetChart {
 fn default_chart_w() -> f64 { 420.0 }
 fn default_chart_h() -> f64 { 260.0 }
 
+/// V6.0 E7: inline in-cell sparkline. `r` / `c` are **1-based** (matching frontend
+/// `data-r` / `data-c`); `range` is a single row or column of this sheet (`A1:A5` / `B2:F2`).
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub struct SheetSpark {
+    #[serde(default)]
+    pub id: u32,
+    #[serde(default)]
+    pub r: usize,
+    #[serde(default)]
+    pub c: usize,
+    #[serde(default)]
+    pub range: String,
+    /// `line` | `column`
+    #[serde(default)]
+    pub kind: String,
+    /// `#RRGGBB`
+    #[serde(default)]
+    pub color: String,
+    #[serde(default)]
+    pub markers: bool,
+}
+
 /// One entry of the "recent projects" list (derived fields are not persisted).
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct RecentProject {
@@ -861,6 +883,23 @@ pub struct CellStyle {
     /// Border line style: `solid` | `dashed` | `dotted`.
     #[serde(default)]
     pub border_style: String,
+    // V6.0 E8 / E9: typography and layout extras (all serde-default for V1.4 compat).
+    #[serde(default)]
+    pub wrap: bool,
+    #[serde(default)]
+    pub underline: bool,
+    /// Indent level, clamped to `0..=5`.
+    #[serde(default)]
+    pub indent: u8,
+    /// `""` | `"top"` | `"middle"` | `"bottom"`.
+    #[serde(default)]
+    pub valign: String,
+    /// Font from the safe list, `""` = default.
+    #[serde(default)]
+    pub font: String,
+    /// `0.0` = default; otherwise clamped to `8.0..=36.0`.
+    #[serde(default)]
+    pub font_size: f32,
 }
 
 /// V5.2 M5: one cell hyperlink.
@@ -962,6 +1001,12 @@ pub struct EditorMeta {
     /// V5.4 M6: floating in-sheet charts for the active sheet (additive).
     #[serde(default)]
     pub charts: Vec<SheetChart>,
+    /// V6.0 E6: active sheet protection state (additive).
+    #[serde(default)]
+    pub protected: bool,
+    /// V6.0 E7: inline sparklines for the active sheet (additive).
+    #[serde(default)]
+    pub sparklines: Vec<SheetSpark>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -1009,6 +1054,12 @@ pub struct EditorPage {
     /// V5.4 M6: floating in-sheet charts for this sheet (additive).
     #[serde(default)]
     pub charts: Vec<SheetChart>,
+    /// V6.0 E6: active sheet protection state (additive).
+    #[serde(default)]
+    pub protected: bool,
+    /// V6.0 E7: inline sparklines for this sheet (additive).
+    #[serde(default)]
+    pub sparklines: Vec<SheetSpark>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -1067,14 +1118,26 @@ pub struct EditorPatch {
     /// V5.4 M6: floating in-sheet charts echoed after chart add / update / remove (additive).
     #[serde(default)]
     pub charts: Vec<SheetChart>,
+    /// V6.0 E6: active sheet protection state echoed on every patch.
+    #[serde(default)]
+    pub protected: bool,
+    /// V6.0 E7: inline sparklines echoed on every patch.
+    #[serde(default)]
+    pub sparklines: Vec<SheetSpark>,
+    /// V6.0 E1: number of duplicate rows removed by the last `remove_duplicates` call.
+    #[serde(default)]
+    pub duplicates_removed: u32,
 }
 
-/// V5.1: read-only workbook shell view returned by the four sheet_* commands.
+/// V5.1: read-only workbook shell view returned by the sheet_* commands.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct WorkbookView {
     pub names: Vec<String>,
     pub active: usize,
     pub sheet: String,
+    /// V6.0 E3: tab colours parallel to `names`; `""` = no colour.
+    #[serde(default)]
+    pub colors: Vec<String>,
 }
 
 // ---------------------------------------------------------------------------

@@ -1,6 +1,6 @@
 [package]
 name = "shutong_v3"
-version = "5.3.0"
+version = "6.0.0"
 edition = "2021"
 description = "数统 V3.0 (Aurora) — Rust + Tauri 2 Monte Carlo simulation studio"
 

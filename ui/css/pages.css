@@ -413,26 +413,26 @@
 .drawer--sheet .btn,.drawer--sheet .ed-btn{border:1px solid #aeb6bf;border-radius:2px;background:#fff;color:#1f1f1f}
 .drawer--sheet .btn:hover,.drawer--sheet .ed-btn:hover{background:#eaf3fb;border-color:#6aa5d7}
 
-/* Excel-like result editor window. */
-.editor-drawer--xl{top:calc(var(--h-top) + 8px);right:8px;bottom:8px;width:calc(100vw - 16px);background:#fff;color:#1f1f1f;border:1px solid #b8c0c8;box-shadow:0 10px 36px rgba(0,0,0,.3);animation:none}
-.editor-drawer--xl .editor-bar{padding:6px 10px;background:#f3f6f9;border-bottom:1px solid #c8cfd6}
-.editor-ribbon-tabs{display:flex;align-items:flex-end;gap:2px;height:29px;padding:0 10px;background:#f3f6f9;border-bottom:1px solid #c8cfd6}
-.editor-ribbon-tab{height:28px;padding:0 14px;border:0;border-bottom:3px solid transparent;background:transparent;color:#4a535c;font:12px "Segoe UI","Microsoft YaHei",sans-serif;cursor:pointer}
-.editor-ribbon-tab:hover{background:#e5eef6;color:#1d5f96}
-.editor-ribbon-tab.is-active{color:#217346;border-bottom-color:#217346;font-weight:600;background:#fff}
-.editor-drawer--xl .editor-name,.editor-drawer--xl .editor-formula{border-radius:2px;border-color:#aeb6bf;background:#fff;color:#1f1f1f}
-.editor-drawer--xl .editor-fmt{padding:5px 10px;background:#e2e6ea;border-bottom:1px solid #b9c1c9;gap:3px}
-.editor-drawer--xl .ed-btn,.editor-drawer--xl .ed-tb{border-radius:2px;border-color:#aeb6bf;background:#fff;color:#1f1f1f}
-.editor-drawer--xl .ed-btn:hover,.editor-drawer--xl .ed-tb:hover{background:#dceeff;border-color:#6aa5d7}
-.editor-drawer--xl .editor-grid{background:#fff}
-.editor-drawer--xl .eg-head{background:#e2e6ea;border-bottom:1px solid #9ca6b1}
-.editor-drawer--xl .eg-hcell{color:#3f4852;border-right:1px solid #c3c9cf}
-.editor-drawer--xl .eg-row{border-bottom:1px solid #e1e5e9}
-.editor-drawer--xl .eg-rownum{background:#f3f5f7;color:#5b6570;border-right:1px solid #c3c9cf}
-.editor-drawer--xl .eg-cell{color:#1f1f1f;border-right:1px solid #e1e5e9}
-.editor-drawer--xl .eg-row:hover .eg-cell{background:#eaf3fb}
-.editor-drawer--xl .eg-cell.is-selected{box-shadow:inset 0 0 0 2px #217346;border-radius:0}
-.editor-drawer--xl .editor-foot{padding:7px 10px;background:#f3f6f9;border-top:1px solid #c8cfd6}
+/* Excel-like result editor window (V6.0: all colours reference --xl-* declared in xl-light.css). */
+.editor-drawer--xl{top:calc(var(--h-top) + 8px);right:8px;bottom:8px;width:calc(100vw - 16px);background:var(--xl-cell-bg,#fff);color:var(--xl-cell-fg,#1f1f1f);border:1px solid var(--xl-ribbon-line,#e1dfdd);box-shadow:0 4px 16px rgba(0,0,0,.18);animation:none}
+.editor-drawer--xl .editor-bar{padding:0 6px;background:var(--xl-ribbon,#fff);border-bottom:1px solid var(--xl-ribbon-line,#e1dfdd)}
+.editor-ribbon-tabs{display:flex;align-items:flex-end;gap:2px;height:29px;padding:0 10px;background:var(--xl-tabbar,#f3f2f1);border-bottom:1px solid var(--xl-ribbon-line,#e1dfdd)}
+.editor-ribbon-tab{height:28px;padding:0 14px;border:0;border-bottom:3px solid transparent;background:transparent;color:var(--xl-tab-fg,#444746);font:12px "Segoe UI","Microsoft YaHei",sans-serif;cursor:pointer}
+.editor-ribbon-tab:hover{background:var(--xl-btn-hover,#edebe9);color:var(--xl-tab-active-fg,#107c41)}
+.editor-ribbon-tab.is-active{color:var(--xl-tab-active-fg,#107c41);border-bottom-color:var(--xl-select,#107c41);font-weight:600;background:var(--xl-tab-active-bg,#fff)}
+.editor-drawer--xl .editor-name,.editor-drawer--xl .editor-formula{border-radius:2px;border-color:var(--xl-input-line,#cfcfcf);background:var(--xl-input-bg,#fff);color:var(--xl-cell-fg,#1f1f1f)}
+.editor-drawer--xl .editor-fmt{padding:5px 10px;background:var(--xl-tabbar,#f3f2f1);border-bottom:1px solid var(--xl-ribbon-line,#e1dfdd);gap:3px}
+.editor-drawer--xl .ed-btn,.editor-drawer--xl .ed-tb{border-radius:2px;border-color:var(--xl-ribbon-line,#e1dfdd);background:var(--xl-ribbon,#fff);color:var(--xl-icon,#444746)}
+.editor-drawer--xl .ed-btn:hover,.editor-drawer--xl .ed-tb:hover{background:var(--xl-btn-hover,#f1f1f1);border-color:var(--xl-ribbon-line,#e1dfdd)}
+.editor-drawer--xl .editor-grid{background:var(--xl-cell-bg,#fff)}
+.editor-drawer--xl .eg-head{background:var(--xl-head-bg,#f3f2f1);border-bottom:1px solid var(--xl-head-bottom,#9ca6b1)}
+.editor-drawer--xl .eg-hcell{color:var(--xl-head-fg,#444746);border-right:1px solid var(--xl-head-line,#c8c6c4)}
+.editor-drawer--xl .eg-row{border-bottom:1px solid var(--xl-grid-line,#d4d4d4)}
+.editor-drawer--xl .eg-rownum{background:var(--xl-head-bg,#f3f2f1);color:var(--xl-head-fg,#444746);border-right:1px solid var(--xl-head-line,#c8c6c4)}
+.editor-drawer--xl .eg-cell{color:var(--xl-cell-fg,#1f1f1f);border-right:1px solid var(--xl-grid-line,#d4d4d4)}
+.editor-drawer--xl .eg-row:hover .eg-cell{background:var(--xl-btn-hover,#f1f1f1)}
+.editor-drawer--xl .eg-cell.is-selected{box-shadow:none;border-radius:0;background:var(--xl-select-shade,rgba(16,124,65,.08))}
+.editor-drawer--xl .editor-foot{padding:7px 10px;background:var(--xl-sheetbar,#f3f2f1);border-top:1px solid var(--xl-grid-line,#d4d4d4)}
 
 
 /* ================= V3.6 raw editor & auto cleaning ================= */
@@ -667,7 +667,7 @@
 .v52-comment-tip{position:fixed;z-index:80;max-width:280px;padding:7px 10px;border:1px solid #e2e8f0;border-radius:6px;background:#fffdf2;color:#1f2937;box-shadow:0 6px 20px rgba(15,23,42,.18);font:11.5px var(--font-ui);pointer-events:none;white-space:pre-wrap;line-height:1.5}
 .v52-comment-tip__title{font-weight:700;color:#217346;margin-bottom:3px;font-size:10.5px}
 .v52-comment-tip__body{white-space:pre-wrap;word-break:break-word}
-.eg-cell.has-comment::after,.editor-drawer--xl .eg-cell.has-comment::after{content:"";position:absolute;right:0;top:0;border-top:7px solid #ef4444;border-left:7px solid transparent;pointer-events:none;z-index:2}
+.eg-cell.has-comment::after,.editor-drawer--xl .eg-cell.has-comment::after{content:"";position:absolute;right:0;top:0;border-top:5px solid var(--xl-error,#c42b1c);border-left:5px solid transparent;pointer-events:none;z-index:2}
 .eg-cell.has-link .eg-txt{color:#2563eb;text-decoration:underline;cursor:pointer}
 .eg-cell.has-link:hover .eg-txt{color:#1d4ed8}
 .v52-find-mode{height:24px;font:11.5px var(--font-ui)}

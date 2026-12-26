@@ -1,0 +1,302 @@
+/* ===== V6.0 Excel 365 浅色：仅作用 .editor-drawer（不碰 tokens.css） ===== */
+/* 加载顺序：pages.css 之后。作用域根重挂 tokens.css 变量，ink/paper 两主题计算值一致。 */
+
+.editor-drawer{
+  /* 1) 语义 token */
+  --xl-title:#107C41; --xl-title-fg:#FFFFFF;
+  --xl-tabbar:#F3F2F1; --xl-tab-fg:#444746; --xl-tab-active-bg:#FFFFFF; --xl-tab-active-fg:#107C41;
+  --xl-ribbon:#FFFFFF; --xl-ribbon-line:#E1DFDD; --xl-group-label:#666666;
+  --xl-btn-hover:#F1F1F1; --xl-btn-press:#E1DFDD; --xl-icon:#444746; --xl-accent:#107C41;
+  --xl-input-bg:#FFFFFF; --xl-input-line:#CFCFCF;
+  --xl-head-bg:#F3F2F1; --xl-head-fg:#444746; --xl-head-line:#C8C6C4; --xl-head-active:#D3E3D4; --xl-head-active-fg:#0F6B3D;
+  --xl-grid-line:#D4D4D4; --xl-cell-bg:#FFFFFF; --xl-cell-fg:#1F1F1F;
+  --xl-select:#107C41; --xl-select-shade:rgba(16,124,65,.08);
+  --xl-sheetbar:#F3F2F1; --xl-status:#F3F2F1; --xl-status-fg:#444746;
+  --xl-scroll:#C1C1C1; --xl-scroll-hover:#A6A6A6;
+  --xl-link:#0563C1; --xl-error:#C42B1C; --xl-danger:#C42B1C;
+  --xl-freeze-line:#B3B3B3; --xl-head-bottom:#9CA6B1;
+
+  /* 2) 把 tokens.css 的旧变量在本作用域内整体改写为浅色 */
+  --bg-canvas:#FFFFFF; --bg-base:#F3F2F1; --bg-side:#F3F2F1; --bg-elev-1:#FFFFFF; --bg-elev-2:#F3F2F1;
+  --bg-glass:#FFFFFF;
+  --stroke-1:#E1DFDD; --stroke-2:#D4D4D4; --stroke-focus:#107C41;
+  --text-1:#1F1F1F; --text-2:#444746; --text-3:#666666; --text-on-accent:#FFFFFF;
+  --accent-teal:#107C41; --accent-sky:#107C41; --accent-indigo:#107C41;
+  --danger:#C42B1C; --danger-bg:rgba(196,43,28,.08); --success:#107C41; --warning:#9C6500; --info:#0563C1;
+  --shadow-1:none; --shadow-2:0 4px 16px rgba(0,0,0,.18); --shadow-3:0 4px 16px rgba(0,0,0,.18); --hi:none;
+  --r-xs:2px; --r-sm:2px; --r-md:2px; --r-lg:2px; --r-xl:2px; --r-full:999px;
+  --fs-small:400 13px/18px; --fs-caption:400 11.5px/16px;
+  --font-ui:"Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif;
+
+  background:var(--xl-cell-bg); color:var(--xl-cell-fg);
+  border:1px solid var(--xl-ribbon-line); border-radius:2px; box-shadow:0 4px 16px rgba(0,0,0,.18);
+  animation:none; box-sizing:border-box; backdrop-filter:none;
+  font:var(--fs-small) var(--font-ui);
+}
+.editor-drawer *{box-sizing:border-box;backdrop-filter:none}
+
+/* ---------- 滚动条着色（X-7） ---------- */
+.editor-drawer *::-webkit-scrollbar{width:14px;height:14px}
+.editor-drawer *::-webkit-scrollbar-thumb{background:var(--xl-scroll);border-radius:7px;border:3px solid var(--xl-tabbar)}
+.editor-drawer *::-webkit-scrollbar-thumb:hover{background:var(--xl-scroll-hover)}
+.editor-drawer *::-webkit-scrollbar-track{background:var(--xl-tabbar)}
+
+/* ---------- ① 标题栏 ---------- */
+.editor-drawer .xl-titlebar{
+  height:32px;min-height:32px;flex-shrink:0;display:flex;align-items:center;gap:8px;padding:0 10px;
+  background:var(--xl-title);color:var(--xl-title-fg);font:400 12px/1 var(--font-ui);border:0;
+}
+.editor-drawer .xl-appicon{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;font-size:14px;opacity:.95;flex-shrink:0}
+.editor-drawer .xl-autosave{display:inline-flex;align-items:center;gap:5px;color:var(--xl-title-fg);font-size:11px;cursor:pointer;white-space:nowrap;user-select:none}
+.editor-drawer .xl-autosave input{position:relative;width:26px;height:14px;margin:0;appearance:none;-webkit-appearance:none;border-radius:var(--r-full);background:rgba(255,255,255,.35);cursor:pointer;flex-shrink:0;transition:background .15s}
+.editor-drawer .xl-autosave input::after{content:"";position:absolute;left:2px;top:2px;width:10px;height:10px;border-radius:50%;background:#fff;transition:transform .15s}
+.editor-drawer .xl-autosave input:checked{background:#A6E3B9}
+.editor-drawer .xl-autosave input:checked::after{transform:translateX(12px);background:var(--xl-title)}
+.editor-drawer .v41-qat{
+  height:24px;min-height:24px;display:flex;align-items:center;gap:2px;padding:0 6px;
+  background:transparent;border:0;border-left:1px solid rgba(255,255,255,.28);border-right:1px solid rgba(255,255,255,.28);
+  color:var(--xl-title-fg);flex-shrink:0;
+}
+.editor-drawer .v41-qat__title{display:none}
+.editor-drawer .v41-qat button{
+  height:22px;min-width:22px;padding:0 5px;border:0;border-radius:2px;background:transparent;color:var(--xl-title-fg);
+  font:400 11px/1 var(--font-ui);cursor:pointer;display:inline-flex;align-items:center;gap:4px;
+}
+.editor-drawer .v41-qat button:hover{background:rgba(255,255,255,.18)}
+.editor-drawer .v41-qat button:disabled,.editor-drawer .xl-titlebar button:disabled{opacity:.45;cursor:default;background:transparent}
+.editor-drawer .xl-docname{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:36%}
+.editor-drawer .grow{flex:1;min-width:0}
+.editor-drawer .xl-search{
+  width:180px;max-width:24%;height:22px;border:1px solid rgba(255,255,255,.45);border-radius:2px;
+  background:rgba(255,255,255,.16);color:#fff;padding:0 8px;font:400 11.5px/1 var(--font-ui);outline:none;
+}
+.editor-drawer .xl-search::placeholder{color:rgba(255,255,255,.8)}
+.editor-drawer .xl-search:focus{background:#fff;color:var(--xl-cell-fg);border-color:#fff}
+.editor-drawer .xl-comment-btn{
+  height:22px;padding:0 7px;border:1px solid rgba(255,255,255,.4);border-radius:2px;background:transparent;
+  color:#fff;font:400 11.5px/1 var(--font-ui);cursor:pointer;white-space:nowrap;
+}
+.editor-drawer .xl-comment-btn:hover{background:rgba(255,255,255,.18)}
+.editor-drawer .xl-account{width:22px;height:22px;border-radius:50%;background:rgba(255,255,255,.28);display:inline-flex;align-items:center;justify-content:center;font-size:11px;flex-shrink:0}
+
+/* ---------- ② 选项卡行（10 页同容器） ---------- */
+.editor-drawer .xl-shell{position:relative;flex-shrink:0;background:var(--xl-ribbon)}
+.editor-drawer .xl-tabbar,.editor-drawer .editor-ribbon-tabs{
+  height:30px;min-height:30px;display:flex;align-items:stretch;gap:0;padding:0 6px;
+  background:var(--xl-tabbar);border-bottom:1px solid var(--xl-ribbon-line);overflow-x:auto;overflow-y:hidden;
+}
+.editor-drawer .xl-tabbar::-webkit-scrollbar{height:0}
+.editor-drawer .xl-tab,.editor-drawer .editor-ribbon-tab{
+  height:30px;padding:0 12px;border:0;border-bottom:2px solid transparent;border-radius:0;
+  background:transparent;color:var(--xl-tab-fg);font:400 12px/1 var(--font-ui);cursor:pointer;white-space:nowrap;flex-shrink:0;
+}
+.editor-drawer .xl-tab:hover,.editor-drawer .editor-ribbon-tab:hover{background:#EDEBE9;color:var(--xl-cell-fg)}
+.editor-drawer .xl-tab.is-active,.editor-drawer .editor-ribbon-tab.is-active{
+  background:var(--xl-tab-active-bg);color:var(--xl-tab-active-fg);font-weight:600;border-bottom-color:var(--xl-select);
+}
+.editor-drawer .xl-tab[data-xl-tab="file"]{background:var(--xl-title);color:var(--xl-title-fg);font-weight:600}
+.editor-drawer .xl-tab[data-xl-tab="file"]:hover{background:#0E6B38;color:#fff}
+.editor-drawer .xl-tab[data-xl-tab="file"].is-active{background:var(--xl-title);color:#fff;border-bottom-color:#fff}
+
+/* ---------- ③ 功能区 ---------- */
+.editor-drawer .editor-ribbon{
+  height:auto;min-height:92px;flex-shrink:0;display:flex;align-items:stretch;gap:0;padding:6px 8px 4px;
+  background:var(--xl-ribbon);border-bottom:1px solid var(--xl-ribbon-line);overflow-x:auto;overflow-y:hidden;
+}
+.editor-drawer .v41-ribbon-group{
+  display:flex;flex-direction:column;justify-content:space-between;gap:3px;padding:0 9px;
+  border-right:1px solid var(--xl-ribbon-line);flex-shrink:0;min-width:0;
+}
+.editor-drawer .v41-ribbon-group:last-child{border-right:0}
+.editor-drawer .v41-ribbon-group[hidden]{display:none}
+.editor-drawer .v41-ribbon-group__body{display:flex;align-items:center;flex-wrap:wrap;gap:3px;max-width:340px;min-height:54px;align-content:center}
+.editor-drawer .v41-ribbon-group__label{text-align:center;font:400 10.5px/14px var(--font-ui);color:var(--xl-group-label);white-space:nowrap}
+.editor-drawer .v41-ribbon-note{font-size:11px;color:var(--xl-group-label);white-space:nowrap}
+.editor-drawer .v41-ribbon-group .ed-btn,.editor-drawer .v41-ribbon-group .ed-tb{
+  height:24px;min-width:24px;padding:0 7px;border:1px solid transparent;border-radius:2px;background:transparent;
+  color:var(--xl-icon);font:400 11.5px/1 var(--font-ui);cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:3px;
+}
+.editor-drawer .v41-ribbon-group .ed-btn:hover,.editor-drawer .v41-ribbon-group .ed-tb:hover{background:var(--xl-btn-hover);border-color:var(--xl-ribbon-line)}
+.editor-drawer .v41-ribbon-group .ed-btn:active{border-color:var(--xl-btn-press)}
+.editor-drawer .v41-ribbon-group .ed-btn.is-on,.editor-drawer .v41-ribbon-group .ed-btn[aria-pressed="true"]{background:var(--xl-head-active);color:var(--xl-head-active-fg)}
+.editor-drawer .v41-ribbon-group .ed-btn[disabled]{opacity:.42;cursor:default;background:transparent}
+.editor-drawer .v41-ribbon-group .ed-btn.ed-b,.editor-drawer .v41-ribbon-group .ed-btn.ed-i{font-weight:700;font-size:13px}
+.editor-drawer .v41-ribbon-group .ed-btn.ed-i{font-style:italic}
+.editor-drawer .ed-seg{display:inline-flex;align-items:center;border:1px solid var(--xl-ribbon-line);border-radius:2px;overflow:hidden}
+.editor-drawer .ed-seg .ed-tb{border:0;border-radius:0}
+.editor-drawer .ed-color{width:24px;height:24px;padding:1px;border:1px solid var(--xl-input-line);border-radius:2px;background:#fff;cursor:pointer}
+.editor-drawer .ed-numsel{height:24px;font-size:11.5px}
+.editor-drawer .ed-numfmt-wrap{display:inline-flex;align-items:center;gap:1px}
+.editor-drawer .ed-numfmt-wrap .select{height:24px;min-width:62px;font-size:11px}
+.editor-drawer .xl-big{height:44px;min-width:44px;flex-direction:column;gap:2px;font-size:11px}
+.editor-drawer .xl-big .xl-big__ico{font-size:17px;line-height:1}
+.editor-drawer .xl-combo{height:24px;padding:0 4px;border:1px solid var(--xl-input-line);border-radius:2px;background:#fff;color:var(--xl-cell-fg);font:400 11.5px/1 var(--font-ui)}
+.editor-drawer .xl-inline-num{width:48px;height:22px;padding:0 4px;border:1px solid var(--xl-input-line);border-radius:2px;background:#fff;color:var(--xl-cell-fg);font:400 11px/1 var(--font-ui)}
+
+/* V6.0 精修：「开始」7 组紧凑排布，1320/1440 宽一屏完整显示（其它页签沿用通用 340px 布局） */
+.editor-drawer .v41-ribbon-group[data-ribbon-tab="home"]{padding:0 7px}
+.editor-drawer .v41-ribbon-group[data-ribbon-tab="home"] .v41-ribbon-group__body{gap:2px;min-height:54px}
+.editor-drawer .v41-ribbon-group[data-ribbon-tab="home"] .ed-btn,
+.editor-drawer .v41-ribbon-group[data-ribbon-tab="home"] .ed-tb{height:22px;min-width:20px;padding:0 4px;font-size:10.5px}
+.editor-drawer .v41-ribbon-group[data-ribbon-tab="home"] .ed-color{width:22px;height:22px}
+.editor-drawer .v41-ribbon-group[data-ribbon-tab="home"] .ed-numsel,
+.editor-drawer .v41-ribbon-group[data-ribbon-tab="home"] .ed-numfmt-wrap .select{height:22px;min-width:52px;font-size:10.5px}
+.editor-drawer .v41-ribbon-group[data-ribbon-tab="home"] .xl-combo{height:22px;font-size:10.5px}
+.editor-drawer .v41-ribbon-group[data-ribbon-tab="home"][data-group="xl.grp_clipboard"] .v41-ribbon-group__body{max-width:104px}
+.editor-drawer .v41-ribbon-group[data-ribbon-tab="home"][data-group="xl.grp_font"] .v41-ribbon-group__body{max-width:150px}
+.editor-drawer .v41-ribbon-group[data-ribbon-tab="home"][data-group="xl.grp_alignment"] .v41-ribbon-group__body{max-width:185px}
+.editor-drawer .v41-ribbon-group[data-ribbon-tab="home"][data-group="xl.grp_number"] .v41-ribbon-group__body{max-width:160px}
+.editor-drawer .v41-ribbon-group[data-ribbon-tab="home"][data-group="xl.grp_styles"] .v41-ribbon-group__body{max-width:120px}
+.editor-drawer .v41-ribbon-group[data-ribbon-tab="home"][data-group="xl.grp_cells"] .v41-ribbon-group__body{max-width:100px}
+.editor-drawer .v41-ribbon-group[data-ribbon-tab="home"][data-group="xl.grp_editing"] .v41-ribbon-group__body{max-width:320px}
+
+/* ---------- 文件 backstage / 帮助面板 ---------- */
+.editor-drawer .xl-backstage,.editor-drawer .xl-help-panel{
+  position:absolute;top:62px;left:0;right:0;bottom:0;z-index:20;display:flex;background:#FFFFFF;color:var(--xl-cell-fg);font:400 13px/1.5 var(--font-ui);
+}
+.editor-drawer .xl-backstage[hidden],.editor-drawer .xl-help-panel[hidden]{display:none}
+.editor-drawer .xl-backstage__nav{width:190px;flex-shrink:0;background:var(--xl-title);padding:16px 0;display:flex;flex-direction:column;gap:2px}
+.editor-drawer .xl-bs-item{height:36px;padding:0 18px;border:0;background:transparent;color:#fff;text-align:left;font:400 13px/1 var(--font-ui);cursor:pointer}
+.editor-drawer .xl-bs-item:hover,.editor-drawer .xl-bs-item.is-active{background:rgba(255,255,255,.16)}
+.editor-drawer .xl-backstage__body,.editor-drawer .xl-help-body{flex:1;min-width:0;padding:24px 28px;overflow:auto}
+.editor-drawer .xl-bs-title,.editor-drawer .xl-help-title{font-size:20px;font-weight:600;color:var(--xl-title);margin:0 0 14px}
+.editor-drawer .xl-bs-card{border:1px solid var(--xl-ribbon-line);border-radius:2px;padding:14px 16px;max-width:480px}
+.editor-drawer .xl-bs-row{display:flex;justify-content:space-between;gap:16px;padding:5px 0;border-bottom:1px solid var(--xl-ribbon-line);font-size:12.5px}
+.editor-drawer .xl-bs-row:last-child{border-bottom:0}
+.editor-drawer .xl-help-list{display:flex;flex-direction:column;gap:10px;max-width:560px}
+.editor-drawer .xl-help-card{border:1px solid var(--xl-ribbon-line);border-radius:2px;padding:12px 14px}
+.editor-drawer .xl-help-card h4{margin:0 0 6px;font-size:13px;color:var(--xl-title)}
+.editor-drawer .xl-help-card p{margin:0;font-size:12px;color:var(--xl-tab-fg)}
+
+/* ---------- ④ 编辑栏 ---------- */
+.editor-drawer .editor-bar{
+  height:26px;min-height:26px;display:flex;align-items:center;gap:4px;padding:0 6px;flex-shrink:0;
+  background:var(--xl-ribbon);border-bottom:1px solid var(--xl-ribbon-line);
+}
+.editor-drawer .editor-name{width:110px;height:22px;border-radius:2px;border:1px solid var(--xl-input-line);background:var(--xl-input-bg);color:var(--xl-cell-fg);text-align:right;padding:0 6px;font:400 12px/1 var(--font-mono)}
+.editor-drawer .xl-bar-sep{width:1px;height:18px;background:var(--xl-ribbon-line);margin:0 4px;flex-shrink:0}
+.editor-drawer .xl-ebtn{width:22px;height:22px;padding:0;border:1px solid transparent;border-radius:2px;background:transparent;color:var(--xl-icon);font:600 13px/1 var(--font-ui);cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.editor-drawer .xl-ebtn:hover{background:var(--xl-btn-hover);border-color:var(--xl-ribbon-line)}
+.editor-drawer .editor-fx{height:22px;min-width:26px;padding:0 4px;border:0;border-radius:2px;background:transparent;color:var(--xl-icon);font:italic 600 12.5px/1 Georgia,serif;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.editor-drawer .editor-fx:hover{background:var(--xl-btn-hover)}
+.editor-drawer .editor-formula{flex:1;min-width:0;height:22px;border-radius:2px;border:1px solid var(--xl-input-line);background:var(--xl-input-bg);color:var(--xl-cell-fg);padding:0 8px;font:400 14px/1 var(--font-ui);user-select:text}
+.editor-drawer .editor-formula:focus{border-color:var(--xl-select);box-shadow:none;outline:none}
+.editor-drawer .editor-bar .icon-btn{display:none}
+.editor-drawer .editor-find{padding:4px 8px;background:var(--xl-tabbar);border-bottom:1px solid var(--xl-ribbon-line);height:auto;min-height:28px;align-items:center;gap:6px;flex-wrap:wrap}
+.editor-drawer .editor-find .editor-formula{flex:0 1 180px;height:22px;font-size:12px}
+
+/* ---------- ⑤ 网格 ---------- */
+.editor-drawer .editor-grid{flex:1;min-height:0;overflow:auto;position:relative;background:var(--xl-cell-bg)}
+.editor-drawer .eg-head{display:flex;position:sticky;top:0;z-index:8;height:30px;background:var(--xl-head-bg);border-bottom:1px solid var(--xl-head-bottom)}
+.editor-drawer .eg-hcell{display:flex;align-items:center;justify-content:center;font:400 11.5px/1 var(--font-ui);color:var(--xl-head-fg);border-right:1px solid var(--xl-head-line);flex-shrink:0;user-select:none}
+.editor-drawer .eg-hcell.is-head-active,.editor-drawer .eg-hcell.is-selected{background:var(--xl-head-active);color:var(--xl-head-active-fg)}
+.editor-drawer .eg-hcell.is-fcol{border-right:1px solid var(--xl-freeze-line)}
+.editor-drawer .eg-corner{background:var(--xl-head-bg);cursor:pointer}
+.editor-drawer .eg-corner::after{content:"";position:absolute;right:0;bottom:0;border-bottom:6px solid #A6A6A6;border-left:6px solid transparent;pointer-events:none}
+.editor-drawer .eg-row{position:absolute;left:0;display:flex;height:30px;border-bottom:1px solid var(--xl-grid-line)}
+.editor-drawer .eg-row:hover .eg-cell{background:#F1F1F1}
+.editor-drawer .eg-rownum{display:flex;align-items:center;justify-content:center;font:400 11.5px/1 var(--font-ui);color:var(--xl-head-fg);background:var(--xl-head-bg);border-right:1px solid var(--xl-head-line);flex-shrink:0;user-select:none;cursor:pointer}
+.editor-drawer .eg-rownum.is-head-active,.editor-drawer .eg-rownum.is-selected{background:var(--xl-head-active);color:var(--xl-head-active-fg)}
+.editor-drawer .eg-row.is-frow{border-bottom:1px solid var(--xl-freeze-line)}
+.editor-drawer .eg-cell{
+  position:relative;display:flex;align-items:center;padding:0 6px;font:400 13px/1.4 var(--font-ui);
+  color:var(--xl-cell-fg);background:var(--xl-cell-bg);border-right:1px solid var(--xl-grid-line);
+  overflow:hidden;white-space:nowrap;text-overflow:ellipsis;cursor:cell;flex-shrink:0;user-select:none;
+}
+.editor-drawer .eg-cell.num{justify-content:flex-end;font-family:var(--font-mono);font-variant-numeric:tabular-nums}
+.editor-drawer .eg-cell.is-selected{box-shadow:none;border-radius:0;background:var(--xl-select-shade);z-index:1}
+.editor-drawer .eg-cell.is-active{box-shadow:none;border-radius:0}
+.editor-drawer .eg-cell.is-edited::after{content:"";position:absolute;right:0;top:0;border-top:5px solid var(--xl-accent);border-left:5px solid transparent}
+.editor-drawer .eg-cell.is-formula{color:var(--xl-cell-fg)}
+.editor-drawer .eg-cell.is-error{color:var(--xl-error)}
+.editor-drawer .eg-cell.has-link .eg-txt{color:var(--xl-link);text-decoration:underline;cursor:pointer}
+.editor-drawer .eg-cell.has-link:hover .eg-txt{color:#044A94}
+.editor-drawer .eg-cell.has-comment::after{content:"";position:absolute;right:0;top:0;border-top:5px solid var(--xl-error);border-left:5px solid transparent;pointer-events:none;z-index:2}
+.editor-drawer .eg-cell input,.editor-drawer .eg-editor{background:var(--xl-input-bg);border:2px solid var(--xl-select);color:var(--xl-cell-fg);border-radius:0}
+.editor-drawer .eg-cell .eg-txt{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.editor-drawer .eg-selbox{position:absolute;z-index:6;pointer-events:none;border:2px solid var(--xl-select);background:transparent;border-radius:0;box-sizing:border-box}
+.editor-drawer .eg-fillhandle{position:absolute;z-index:7;width:6px;height:6px;background:var(--xl-select);border:1px solid #FFFFFF;border-radius:0;cursor:crosshair;box-shadow:none}
+.editor-drawer .eg-resize:hover,.editor-drawer .eg-row-resize:hover{background:rgba(16,124,65,.28)}
+.editor-drawer .eg-filter-btn{color:var(--xl-icon)}
+.editor-drawer .eg-filter-btn:hover,.editor-drawer .eg-filter-btn.is-on{background:var(--xl-head-active);color:var(--xl-head-active-fg)}
+.editor-drawer .no-grid .eg-cell{border-right-color:transparent}
+.editor-drawer .no-grid .eg-row{border-bottom-color:transparent}
+
+/* ---------- E8/E9 排版渲染 ---------- */
+.editor-drawer .eg-cell[data-wrap="1"] .eg-txt{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden}
+.editor-drawer .eg-cell[data-underline="1"] .eg-txt{text-decoration:underline}
+.editor-drawer .eg-cell[data-valign="top"]{align-items:flex-start}
+.editor-drawer .eg-cell[data-valign="middle"]{align-items:center}
+.editor-drawer .eg-cell[data-valign="bottom"]{align-items:flex-end}
+.editor-drawer .eg-cell[data-indent]{padding-left:calc(6px + var(--xl-indent, 0) * 8px)}
+.editor-drawer .xl-spark{position:absolute;right:3px;bottom:2px;z-index:1;pointer-events:none;max-width:calc(100% - 8px);max-height:calc(100% - 4px)}
+.editor-drawer .xl-spark-ctx{position:absolute;right:1px;top:1px;z-index:5;display:inline-flex;gap:1px;background:#fff;border:1px solid var(--xl-ribbon-line)}
+.editor-drawer .xl-spark-ctx .ed-btn{height:14px;min-width:14px;padding:0 2px;font-size:10px;line-height:1}
+
+/* ---------- ⑥ 工作表标签栏 ---------- */
+.editor-drawer .editor-sheettabbar{
+  height:26px;min-height:26px;display:flex;align-items:flex-end;gap:0;padding:0 6px;flex-shrink:0;
+  background:var(--xl-sheetbar);border-top:1px solid var(--xl-grid-line);overflow:hidden;
+}
+.editor-drawer .xl-tabnav{height:24px;width:20px;flex-shrink:0;border:0;background:transparent;color:var(--xl-tab-fg);font:400 13px/1 var(--font-ui);cursor:pointer}
+.editor-drawer .xl-tabnav:hover{background:var(--xl-btn-hover)}
+.editor-drawer .xl-sheetscroll{display:flex;align-items:flex-end;gap:0;overflow-x:auto;overflow-y:hidden;min-width:0;flex:0 1 auto}
+.editor-drawer .xl-sheetscroll::-webkit-scrollbar{height:0}
+.editor-drawer .v41-sheettab{
+  height:25px;padding:0 12px;border:0;border-right:1px solid var(--xl-grid-line);border-bottom:2px solid transparent;
+  border-radius:0;background:transparent;color:var(--xl-tab-fg);font:400 11.5px/1 var(--font-ui);cursor:pointer;white-space:nowrap;flex-shrink:0;
+  display:inline-flex;align-items:center;gap:6px;position:relative;
+}
+.editor-drawer .v41-sheettab:hover{background:#EDEBE9}
+.editor-drawer .v41-sheettab.is-active{background:var(--xl-tab-active-bg);color:var(--xl-tab-active-fg);font-weight:600;border-bottom-color:var(--xl-select)}
+.editor-drawer .v41-sheettab[style*="--tab-color"]::after,.editor-drawer .v41-sheettab.is-colored::after{
+  content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--tab-color,var(--xl-select));pointer-events:none;
+}
+.editor-drawer .v51-sheettab__add,.editor-drawer .v51-sheettab__tool{
+  height:24px;min-width:24px;padding:0 6px;border:0;border-radius:2px;background:transparent;color:var(--xl-tab-fg);
+  font:400 12px/1 var(--font-ui);cursor:pointer;white-space:nowrap;
+}
+.editor-drawer .v51-sheettab__add:hover,.editor-drawer .v51-sheettab__tool:hover{background:var(--xl-btn-hover)}
+.editor-drawer .v51-sheettab__close{padding:0 2px;font-size:13px;color:var(--xl-tab-fg)}
+.editor-drawer .v51-pivot-stale{font-size:10.5px;color:var(--xl-error);padding:0 6px}
+
+/* ---------- ⑦ 状态栏 ---------- */
+.editor-drawer .editor-statusbar{
+  height:24px;min-height:24px;display:flex;align-items:center;gap:8px;padding:0 8px;flex-shrink:0;
+  background:var(--xl-status);border-top:1px solid var(--xl-grid-line);font:400 11.5px/1 var(--font-ui);
+  color:var(--xl-status-fg);white-space:nowrap;overflow:hidden;
+}
+.editor-drawer .xl-status-ready{padding:0 4px}
+.editor-drawer .edited-badge{height:18px;padding:0 6px;border-radius:2px;background:transparent;color:var(--xl-status-fg);font:400 11px/1 var(--font-ui)}
+.editor-drawer .v53-copy-visible,.editor-drawer .ed-filter-status{font:400 11px/1 var(--font-ui);color:var(--xl-status-fg)}
+.editor-drawer .xl-lock{padding:0 4px;color:var(--xl-error);font-weight:600}
+.editor-drawer .v41-status-summary{color:var(--xl-status-fg);max-width:32vw}
+.editor-drawer .xl-viewbtns{display:inline-flex;align-items:center;gap:1px}
+.editor-drawer .xl-vbtn{width:22px;height:20px;border:1px solid transparent;border-radius:2px;background:transparent;color:var(--xl-icon);font:400 11px/1 var(--font-ui);cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.editor-drawer .xl-vbtn:hover{background:var(--xl-btn-hover)}
+.editor-drawer .xl-vbtn.is-active{background:var(--xl-btn-press);color:var(--xl-select)}
+.editor-drawer .xl-zoom-out,.editor-drawer .xl-zoom-in{width:18px;height:20px;border:0;background:transparent;color:var(--xl-icon);font:600 13px/1 var(--font-ui);cursor:pointer}
+.editor-drawer .v41-zoom{width:86px;height:14px;accent-color:var(--xl-select);margin:0}
+.editor-drawer .xl-zoom-pct{width:44px;height:20px;border:0;border-radius:2px;background:transparent;color:var(--xl-status-fg);font:400 11px/1 var(--font-mono);cursor:pointer;text-align:right}
+.editor-drawer .xl-zoom-pct:hover{background:var(--xl-btn-hover)}
+.editor-drawer .v41-status-sep{background:var(--xl-grid-line)}
+
+/* ---------- 弹窗/浮层（Excel 浅色） ---------- */
+.editor-drawer .xl-popover,.xl-xl-popover{background:#FFFFFF;color:var(--xl-cell-fg);border:1px solid var(--xl-ribbon-line);border-radius:2px;box-shadow:0 4px 16px rgba(0,0,0,.18)}
+.xl-menu{display:flex;flex-direction:column;padding:4px;min-width:170px;gap:1px}
+.xl-mi{height:26px;padding:0 10px;border:0;border-radius:2px;background:transparent;color:var(--xl-cell-fg);text-align:left;font:400 12px/1 var(--font-ui);cursor:pointer;display:flex;align-items:center;gap:8px;white-space:nowrap}
+.xl-mi:hover{background:var(--xl-btn-hover)}
+.xl-mi[disabled]{opacity:.42;cursor:default}
+.xl-mi.is-on{color:var(--xl-select);font-weight:600}
+.xl-swatches{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;padding:6px}
+.xl-swatch{width:26px;height:22px;border:1px solid var(--xl-input-line);border-radius:2px;cursor:pointer;padding:0}
+.xl-swatch:hover{outline:2px solid var(--xl-select)}
+.xl-swatch.is-none{background:linear-gradient(135deg,#fff 45%,#C42B1C 46%,#C42B1C 54%,#fff 55%)}
+.xl_form_inline{display:flex;gap:6px;align-items:center}
+.xl-modal-body{display:flex;flex-direction:column;gap:10px;min-width:280px}
+.xl-field{display:flex;flex-direction:column;gap:4px;font:400 12px/1.4 var(--font-ui);color:var(--xl-tab-fg)}
+.xl-field input[type=text],.xl-field input[type=number],.xl-field select{height:26px;padding:0 6px;border:1px solid var(--xl-input-line);border-radius:2px;background:#fff;color:var(--xl-cell-fg);font:400 12px/1 var(--font-ui)}
+.xl-checks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 10px;max-height:180px;overflow:auto;border:1px solid var(--xl-ribbon-line);border-radius:2px;padding:6px}
+.xl-checks label{display:flex;align-items:center;gap:5px;font:400 12px/1.5 var(--font-ui);color:var(--xl-cell-fg);cursor:pointer}
+.xl-err{color:var(--xl-error);font:400 11.5px/1.4 var(--font-ui);min-height:16px}
+.xl-zoom-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:4px}

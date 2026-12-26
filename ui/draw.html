@@ -8,48 +8,107 @@
   <link rel="stylesheet" href="css/reset.css">
   <link rel="stylesheet" href="css/base.css">
   <link rel="stylesheet" href="css/draw.css">
+  <link rel="stylesheet" href="css/cdr-dark.css">
 </head>
-<body class="draw-body">
-  <div class="draw-app">
-    <header class="draw-top">
-      <div class="draw-top__title">
-        <span data-i18n="draw.title">独立窗口做图</span>
-        <span class="draw-top__tag" data-i18n="draw.header_tag"></span>
-        <span class="draw-top__sub" data-i18n="draw.subtitle"></span>
-      </div>
+<body class="draw-body cdr">
+  <div class="draw-app cdr-app">
+    <header class="draw-top cdr-titlebar">
+      <span class="cdr-appmark" aria-hidden="true"></span>
+      <span class="cdr-docname" id="cdr-docname" data-i18n="cdr.untitled"></span>
+      <span class="cdr-dirty" id="cdr-dirty" hidden>*</span>
       <span class="grow"></span>
-      <button class="dbtn" id="btn-open" type="button" data-i18n="draw.open"></button>
-      <button class="dbtn" id="btn-save" type="button" data-i18n="draw.save"></button>
-      <span class="draw-sep"></span>
-      <button class="dbtn dbtn--primary" id="btn-export-png" type="button" data-i18n="draw.export_png"></button>
-      <button class="dbtn" id="btn-export-svg" type="button" data-i18n="draw.export_svg"></button>
-      <button class="dbtn" id="btn-export-jpg" type="button" data-i18n="draw.export_jpg"></button>
-      <button class="dbtn" id="btn-export-pdf" type="button" data-i18n="draw.export_pdf"></button>
+      <div class="cdr-file-actions" id="cdr-file-actions" hidden>
+        <button class="dbtn" id="btn-open" type="button" data-i18n="draw.open"></button>
+        <button class="dbtn" id="btn-save" type="button" data-i18n="draw.save"></button>
+        <span class="draw-sep"></span>
+        <button class="dbtn dbtn--primary" id="btn-export-png" type="button" data-i18n="draw.export_png"></button>
+        <button class="dbtn" id="btn-export-svg" type="button" data-i18n="draw.export_svg"></button>
+        <button class="dbtn" id="btn-export-jpg" type="button" data-i18n="draw.export_jpg"></button>
+        <button class="dbtn" id="btn-export-pdf" type="button" data-i18n="draw.export_pdf"></button>
+      </div>
     </header>
-    <nav class="draw-menubar" id="draw-menubar" aria-label="application menu">
+    <nav class="draw-menubar cdr-menubar" id="draw-menubar" aria-label="application menu">
       <div class="v41-menu" data-menu="file"><button class="v41-menu-btn" type="button" data-i18n="draw.menu_file"></button><div class="v41-menu-popover" hidden></div></div>
       <div class="v41-menu" data-menu="edit"><button class="v41-menu-btn" type="button" data-i18n="draw.menu_edit"></button><div class="v41-menu-popover" hidden></div></div>
       <div class="v41-menu" data-menu="view"><button class="v41-menu-btn" type="button" data-i18n="draw.menu_view"></button><div class="v41-menu-popover" hidden></div></div>
+      <div class="cdr-menu" data-menu="layout"><button class="v41-menu-btn" type="button" data-i18n="cdr.menu_layout"></button><div class="v41-menu-popover" hidden></div></div>
       <div class="v41-menu" data-menu="object"><button class="v41-menu-btn" type="button" data-i18n="draw.menu_object"></button><div class="v41-menu-popover" hidden></div></div>
+      <div class="cdr-menu" data-menu="effects"><button class="v41-menu-btn" type="button" data-i18n="cdr.menu_effects"></button><div class="v41-menu-popover" hidden></div></div>
       <div class="v41-menu" data-menu="bitmap"><button class="v41-menu-btn" type="button" data-i18n="draw.menu_bitmap"></button><div class="v41-menu-popover" hidden></div></div>
       <div class="v41-menu" data-menu="text"><button class="v41-menu-btn" type="button" data-i18n="draw.menu_text"></button><div class="v41-menu-popover" hidden></div></div>
+      <div class="cdr-menu" data-menu="table" aria-disabled="true"><button class="v41-menu-btn" type="button" data-i18n="cdr.menu_table"></button><div class="v41-menu-popover" hidden></div></div>
       <div class="v41-menu" data-menu="tools"><button class="v41-menu-btn" type="button" data-i18n="draw.menu_tools"></button><div class="v41-menu-popover" hidden></div></div>
       <div class="v41-menu" data-menu="window"><button class="v41-menu-btn" type="button" data-i18n="draw.menu_window"></button><div class="v41-menu-popover" hidden></div></div>
       <div class="v41-menu" data-menu="help"><button class="v41-menu-btn" type="button" data-i18n="draw.menu_help"></button><div class="v41-menu-popover" hidden></div></div>
     </nav>
-    <div class="draw-propertybar" aria-label="object properties">
-      <span class="draw-prop-label">对象</span><span id="draw-prop-type">—</span>
-      <span class="draw-prop-label">X</span><input id="draw-prop-x" class="draw-prop-input" type="number" step="1" value="0">
-      <span class="draw-prop-label">Y</span><input id="draw-prop-y" class="draw-prop-input" type="number" step="1" value="0">
-      <span class="draw-prop-label">W</span><input id="draw-prop-w" class="draw-prop-input" type="number" min="1" step="1" value="0">
-      <span class="draw-prop-label">H</span><input id="draw-prop-h" class="draw-prop-input" type="number" min="1" step="1" value="0">
-      <label class="draw-prop-lock"><input id="draw-prop-lock" type="checkbox">锁定比例</label>
-      <span class="draw-prop-label">角度</span><input id="draw-prop-rotate" class="draw-prop-input draw-prop-angle" type="number" step="1" value="0">
-      <span class="draw-prop-label">选中</span><span id="draw-prop-count">0</span>
+    <div class="draw-propertybar cdr-propbar" aria-label="object properties">
+      <div class="cdr-props" data-state="pick">
+        <span class="draw-prop-label" data-i18n="cdr.prop_page"></span>
+        <span class="cdr-prop-readonly mono" id="cdr-prop-pagesize">1600 × 1000 px</span>
+        <span class="cdr-prop-sep"></span>
+        <span class="draw-prop-label" data-i18n="cdr.prop_zoom"></span>
+        <select id="cdr-prop-zoom" class="draw-sel" title="缩放">
+          <option value="0.5" data-i18n="cdr.zoom_50"></option>
+          <option value="0.75" data-i18n="cdr.zoom_75"></option>
+          <option value="1" selected data-i18n="cdr.zoom_100"></option>
+          <option value="1.5" data-i18n="cdr.zoom_150"></option>
+          <option value="2" data-i18n="cdr.zoom_200"></option>
+          <option value="fit" data-i18n="cdr.zoom_fit"></option>
+        </select>
+        <span class="cdr-prop-sep"></span>
+        <button class="dbtn dbtn--sm" id="v54-snap-btn" type="button" data-i18n="cdr.mi_snap_settings" data-i18n-title="cdr.mi_snap_settings"></button>
+      </div>
+      <div class="cdr-props" data-state="single" hidden>
+        <span class="draw-prop-label" data-i18n="cdr.prop_object"></span><span id="draw-prop-type">—</span>
+        <span class="draw-prop-label">X</span><input id="draw-prop-x" class="draw-prop-input" type="number" step="1" value="0">
+        <span class="draw-prop-label">Y</span><input id="draw-prop-y" class="draw-prop-input" type="number" step="1" value="0">
+        <span class="draw-prop-label">W</span><input id="draw-prop-w" class="draw-prop-input" type="number" min="1" step="1" value="0">
+        <span class="draw-prop-label">H</span><input id="draw-prop-h" class="draw-prop-input" type="number" min="1" step="1" value="0">
+        <label class="draw-prop-lock"><input id="draw-prop-lock" type="checkbox"><span data-i18n="cdr.prop_lock"></span></label>
+        <span class="draw-prop-label" data-i18n="draw.rotate"></span><input id="draw-prop-rotate" class="draw-prop-input draw-prop-angle" type="number" step="1" value="0">
+        <span class="cdr-prop-sep"></span>
+        <span class="draw-prop-label" data-i18n="cdr.prop_opacity"></span><input id="cdr-prop-opacity" class="draw-num" type="number" min="0" max="100" step="1" value="100">
+        <button class="dbtn dbtn--sm" id="cdr-prop-outline" type="button" data-i18n="cdr.prop_outline"></button>
+        <button class="dbtn dbtn--sm" id="cdr-prop-fill" type="button" data-i18n="cdr.prop_fill"></button>
+        <button class="dbtn dbtn--sm" id="cdr-prop-copyprops" type="button" data-i18n="cdr.prop_copyprops"></button>
+        <button class="dbtn dbtn--sm" id="cdr-prop-align" type="button" data-i18n="cdr.prop_align"></button>
+      </div>
+      <div class="cdr-props" data-state="multi" hidden>
+        <span class="draw-prop-label" data-i18n="draw.status_count"></span><span id="cdr-multi-count">0</span>
+        <span class="cdr-prop-sep"></span>
+        <button class="dbtn dbtn--sm align-btn" type="button" data-align="left" data-i18n="draw.align_left"></button>
+        <button class="dbtn dbtn--sm align-btn" type="button" data-align="hcenter" data-i18n="draw.align_hcenter"></button>
+        <button class="dbtn dbtn--sm align-btn" type="button" data-align="right" data-i18n="draw.align_right"></button>
+        <button class="dbtn dbtn--sm align-btn" type="button" data-align="top" data-i18n="draw.align_top"></button>
+        <button class="dbtn dbtn--sm align-btn" type="button" data-align="vcenter" data-i18n="draw.align_vcenter"></button>
+        <button class="dbtn dbtn--sm align-btn" type="button" data-align="bottom" data-i18n="draw.align_bottom"></button>
+        <button class="dbtn dbtn--sm dist-btn" type="button" data-dist="h" data-i18n="cdr.prop_distribute_h"></button>
+        <button class="dbtn dbtn--sm dist-btn" type="button" data-dist="v" data-i18n="cdr.prop_distribute_v"></button>
+        <span class="cdr-prop-sep"></span>
+        <button class="dbtn dbtn--sm" id="cdr-multi-group" type="button" data-i18n="cdr.prop_group"></button>
+        <button class="dbtn dbtn--sm" id="cdr-multi-ungroup" type="button" data-i18n="cdr.prop_ungroup"></button>
+        <button class="dbtn dbtn--sm" id="cdr-multi-copyprops" type="button" data-i18n="cdr.prop_copyprops"></button>
+      </div>
+      <div class="cdr-props" data-state="text" hidden>
+        <select id="cdr-tp-font" class="draw-sel" title="字体"></select>
+        <input id="cdr-tp-size" class="draw-num" type="number" min="8" max="160" step="1" value="26" title="字号">
+        <button class="dbtn dbtn--sm" id="cdr-tp-bold" type="button" data-i18n="cdr.prop_bold"></button>
+        <button class="dbtn dbtn--sm" id="cdr-tp-italic" type="button" data-i18n="cdr.prop_italic"></button>
+        <select id="cdr-tp-align" class="draw-sel" title="对齐">
+          <option value="left" data-i18n="draw.align_left"></option>
+          <option value="center" data-i18n="draw.align_hcenter"></option>
+          <option value="right" data-i18n="draw.align_right"></option>
+        </select>
+        <span class="draw-prop-label" data-i18n="cdr.prop_letter_spacing"></span>
+        <input id="cdr-tp-letter-spacing" class="draw-num" type="number" min="-10" max="80" step="0.5" value="0">
+        <span class="draw-prop-label" data-i18n="cdr.prop_line_height"></span>
+        <input id="cdr-tp-line-height" class="draw-num" type="number" min="0.6" max="4" step="0.1" value="1.3">
+      </div>
+      <span class="v44-context-extra" hidden></span>
       <span class="grow"></span>
       <button class="dbtn dbtn--sm" id="v41-prop-rulers" type="button" data-i18n="draw.ruler_show"></button>
       <button class="dbtn dbtn--sm" id="v41-prop-clear-guides" type="button" data-i18n="draw.ruler_clear"></button>
-      <button class="dbtn dbtn--sm" id="v54-snap-btn" type="button" title="打开吸附设置面板">吸附设置</button>
+      <span class="draw-prop-label" data-i18n="draw.status_count"></span><span id="draw-prop-count">0</span>
     </div>
     <div class="draw-main">
       <aside class="draw-toolbox v41-toolbox" id="draw-toolbox" aria-label="toolbox">
@@ -57,10 +116,11 @@
         <div class="v41-fg-bg" title="Foreground / Background">
           <span class="v41-color-box v41-color-box--fg" id="v41-fg-chip"></span>
           <span class="v41-color-box v41-color-box--bg" id="v41-bg-chip"></span>
+          <button class="cdr-nocolor-badge" id="cdr-tool-nocolor" type="button" data-i18n-title="cdr.palette_nocolor"></button>
         </div>
       </aside>
       <section class="draw-canvas-wrap">
-        <div class="draw-ruler-h v41-ruler" id="ruler-h"><canvas id="ruler-h-canvas"></canvas></div>
+        <div class="draw-ruler-h v41-ruler" id="ruler-h"><span class="cdr-ruler-unit" id="cdr-ruler-unit">px</span><canvas id="ruler-h-canvas"></canvas></div>
         <div class="draw-canvas-row">
           <div class="draw-ruler-v v41-ruler" id="ruler-v"><canvas id="ruler-v-canvas"></canvas></div>
           <main class="draw-stage" id="draw-stage">
@@ -74,34 +134,39 @@
         <div class="v42-pagebar" id="v42-pagebar" aria-label="page navigation">
           <button class="v42-page-btn" id="v50-page-first" type="button" data-i18n="draw.page_nav_first" data-i18n-title="draw.page_nav_first"></button>
           <button class="v42-page-btn" id="v50-page-prev" type="button" data-i18n="draw.page_nav_prev" data-i18n-title="draw.page_nav_prev"></button>
-          <input class="v42-page-num" id="v50-page-num" type="number" min="1" value="1" aria-label="page number">
-          <span class="v42-page-total" id="v50-page-total">1 / 1</span>
+          <input class="v42-page-num" id="v50-page-num" type="number" min="1" value="1" aria-label="page number" disabled>
           <button class="v42-page-btn" id="v50-page-next" type="button" data-i18n="draw.page_nav_next" data-i18n-title="draw.page_nav_next"></button>
           <button class="v42-page-btn" id="v50-page-last" type="button" data-i18n="draw.page_nav_last" data-i18n-title="draw.page_nav_last"></button>
-          <span class="grow"></span>
+        </div>
+        <div class="v60-pagebar-ops" id="v60-pagebar-ops">
           <button class="v42-page-btn" id="v50-page-add" type="button" title="New Page" data-i18n="draw.page_add" data-i18n-title="draw.page_add"></button>
           <button class="v42-page-btn" id="v50-page-dup" type="button" title="Duplicate Page" data-i18n="draw.page_duplicate" data-i18n-title="draw.page_duplicate"></button>
           <button class="v42-page-btn" id="v50-page-del" type="button" title="Delete Page" data-i18n="draw.page_delete" data-i18n-title="draw.page_delete"></button>
           <button class="v42-page-btn" id="v50-page-up" type="button" title="Move Page Up" data-i18n="draw.page_up" data-i18n-title="draw.page_up"></button>
           <button class="v42-page-btn" id="v50-page-down" type="button" title="Move Page Down" data-i18n="draw.page_down" data-i18n-title="draw.page_down"></button>
-          <button class="v42-page-btn" id="v52-page-setup" type="button" title="页面设置">页面设置</button>
+          <button class="v42-page-btn" id="v52-page-setup" type="button" data-i18n="cdr.mi_pagesetup" data-i18n-title="cdr.mi_pagesetup"></button>
+          <span class="v42-page-total" id="v50-page-total">1 / 1</span>
+          <span class="grow"></span>
           <span class="v42-page-label" id="v50-page-name" data-i18n="draw.page_nav_label"></span>
         </div>
       </section>
       <aside class="draw-dockers v41-dockers" id="draw-dockers">
         <div class="v41-docker-head">
+          <button class="cdr-tabnav" type="button" data-act="docker-prev" data-i18n-title="cdr.docker_prev">‹</button>
           <div class="v41-docker-tabs" id="docker-tabs" role="tablist">
             <button class="v41-docker-tab is-on" type="button" data-docker-tab="object" role="tab" data-i18n="draw.docker_object"></button>
-            <button class="v41-docker-tab" type="button" data-docker-tab="objectmgr" role="tab">对象管理器</button>
-            <button class="v41-docker-tab" type="button" data-docker-tab="layers" role="tab" data-i18n="draw.docker_layers"></button>
-            <button class="v41-docker-tab" type="button" data-docker-tab="properties" role="tab" data-i18n="draw.docker_properties"></button>
             <button class="v41-docker-tab" type="button" data-docker-tab="style" role="tab" data-i18n="draw.docker_style"></button>
+            <button class="v41-docker-tab" type="button" data-docker-tab="properties" role="tab" data-i18n="draw.docker_properties"></button>
+            <button class="v41-docker-tab cdr-alias" type="button" data-docker-alias="transform" role="tab" data-i18n="cdr.docker_transform"></button>
+            <button class="v41-docker-tab cdr-alias" type="button" data-docker-alias="textprops" role="tab" data-i18n="cdr.docker_textprops"></button>
             <button class="v41-docker-tab" type="button" data-docker-tab="effects" role="tab" data-i18n="draw.docker_effects"></button>
             <button class="v41-docker-tab" type="button" data-docker-tab="align" role="tab" data-i18n="draw.docker_align"></button>
             <button class="v41-docker-tab" type="button" data-docker-tab="data" role="tab" data-i18n="draw.docker_data"></button>
             <button class="v41-docker-tab" type="button" data-docker-tab="charts" role="tab" data-i18n="draw.docker_charts"></button>
             <button class="v41-docker-tab" type="button" data-docker-tab="stats" role="tab" data-i18n="draw.docker_stats"></button>
             <button class="v41-docker-tab" type="button" data-docker-tab="history" role="tab" data-i18n="draw.docker_history"></button>
+            <button class="v41-docker-tab" type="button" data-docker-tab="layers" role="tab" data-i18n="draw.docker_layers"></button>
+            <button class="v41-docker-tab" type="button" data-docker-tab="objectmgr" role="tab" data-i18n="cdr.docker_objectmgr"></button>
           </div>
           <button class="v41-docker-collapse" id="btn-docker-collapse" type="button" title="Collapse dockers" aria-label="Collapse dockers">»</button>
         </div>
@@ -181,8 +246,20 @@
           <!-- V5.2 对象管理器 -->
           <div class="v41-docker-page" data-docker-page="objectmgr">
             <div class="draw-group" id="grp-objectmgr" data-docker="objectmgr">
-              <div class="draw-label">对象管理器</div>
+              <div class="draw-label" data-i18n="cdr.docker_objectmgr"></div>
               <div class="draw-hint small dim">双击名称重命名 · 拖动行调整层级与顺序</div>
+              <div class="v60-om-search">
+                <input type="search" id="v60-om-query" class="draw-sel" data-i18n-ph="cdr.om_search_ph" placeholder="搜索对象…">
+                <select id="v60-om-type" class="draw-sel" title="类型筛选">
+                  <option value="all" data-i18n="cdr.om_type_all"></option>
+                  <option value="shape" data-i18n="cdr.om_type_shape"></option>
+                  <option value="text" data-i18n="cdr.om_type_text"></option>
+                  <option value="path" data-i18n="cdr.om_type_path"></option>
+                  <option value="chart" data-i18n="cdr.om_type_chart"></option>
+                  <option value="image" data-i18n="cdr.om_type_image"></option>
+                </select>
+              </div>
+              <div class="v60-om-count" id="v60-om-count"></div>
               <div class="v52-objmgr" id="v52-objmgr"></div>
               <div class="btn-grid">
                 <button class="dbtn dbtn--sm" id="v52-om-up" type="button" title="上移一层">↑ 上移</button>
@@ -251,9 +328,22 @@
             <button class="dbtn dbtn--sm" id="v53-mirror-h" type="button" title="水平镜像">⇄ 水平镜像</button>
             <button class="dbtn dbtn--sm" id="v53-mirror-v" type="button" title="垂直镜像">⇅ 垂直镜像</button>
           </div>
+          <div class="v60-xform-row" id="v60-xform-pct">
+            <span class="draw-label" data-i18n="cdr.xform_wpct"></span><input type="number" id="v53-xform-wpct" class="draw-num" min="1" max="1000" step="1" value="100">
+            <span class="draw-label" data-i18n="cdr.xform_hpct"></span><input type="number" id="v53-xform-hpct" class="draw-num" min="1" max="1000" step="1" value="100">
+            <select id="v53-xform-center" class="draw-sel">
+              <option value="center" data-i18n="cdr.xform_center_mid"></option>
+              <option value="topleft" data-i18n="cdr.xform_center_tl"></option>
+            </select>
+          </div>
+          <div class="v60-xform-row">
+            <label class="draw-check"><input type="checkbox" id="v60-xform-keep" checked><span data-i18n="cdr.xform_keep"></span></label>
+            <span class="draw-label" data-i18n="cdr.xform_copies"></span><input type="number" id="v53-repeat-count" class="draw-num" min="1" max="50" step="1" value="2">
+            <button class="dbtn dbtn--sm" id="v53-xform-apply" type="button" data-i18n="cdr.xform_apply"></button>
+            <button class="dbtn dbtn--sm dbtn--primary" id="v53-xform-apply-copy" type="button" data-i18n="cdr.xform_apply_copy"></button>
+          </div>
           <div class="draw-row v53-repeat-row">
             <span class="draw-label">步进复制</span>
-            <input type="number" id="v53-repeat-count" class="draw-num" min="1" max="50" step="1" value="2" title="份数">
             <input type="number" id="v53-repeat-dx" class="draw-num" step="1" value="24" title="水平偏移">
             <input type="number" id="v53-repeat-dy" class="draw-num" step="1" value="24" title="垂直偏移">
             <button class="dbtn dbtn--sm" id="v53-repeat-go" type="button">应用</button>
@@ -729,35 +819,42 @@
           </div>
         </div>
       </aside>
+      <div class="draw-palette v41-palette" id="draw-palette">
+        <button class="cdr-swatch-none" id="v41-nocolor" type="button" data-i18n-title="cdr.palette_nocolor"></button>
+        <button class="cdr-pal-scroll" type="button" data-act="pal-up" data-i18n-title="cdr.palette_scroll_up">▲</button>
+        <div class="v41-swatches" id="v41-swatches"></div>
+        <button class="cdr-pal-scroll" type="button" data-act="pal-down" data-i18n-title="cdr.palette_scroll_down">▼</button>
+        <button class="v41-swatch-btn" id="v41-no-fill" type="button" title="No fill" data-i18n="draw.palette_no_fill"></button>
+        <button class="v41-swatch-btn" id="v41-no-stroke" type="button" title="No outline" data-i18n="draw.palette_no_stroke"></button>
+        <button class="v41-swatch-btn v54-pal-add" id="v54-palette-add" type="button" title="将当前填充/描边颜色加入自定义色板">＋</button>
+        <input type="color" class="v54-pal-pick" id="v54-palette-pick" value="#2563eb" title="选择颜色并加入自定义色板" aria-label="自定义色板颜色">
+        <span class="v41-palette-fg-bg">
+          <span class="v41-color-box v41-color-box--fg" id="v41-pal-fg-chip" title="Foreground"></span>
+          <span class="v41-color-box v41-color-box--bg" id="v41-pal-bg-chip" title="Background"></span>
+        </span>
+      </div>
     </div>
-    <div class="draw-palette v41-palette" id="draw-palette">
-      <button class="v41-swatch-btn" id="v41-no-fill" type="button" title="No fill" data-i18n="draw.palette_no_fill"></button>
-      <button class="v41-swatch-btn" id="v41-no-stroke" type="button" title="No outline" data-i18n="draw.palette_no_stroke"></button>
-      <div class="v41-swatches" id="v41-swatches"></div>
-      <button class="v41-swatch-btn v54-pal-add" id="v54-palette-add" type="button" title="将当前填充/描边颜色加入自定义色板">＋</button>
-      <input type="color" class="v54-pal-pick" id="v54-palette-pick" value="#2563eb" title="选择颜色并加入自定义色板" aria-label="自定义色板颜色">
-      <span class="v41-palette-fg-bg">
-        <span class="v41-color-box v41-color-box--fg" id="v41-pal-fg-chip" title="Foreground"></span>
-        <span class="v41-color-box v41-color-box--bg" id="v41-pal-bg-chip" title="Background"></span>
-      </span>
-    </div>
-    <footer class="draw-status">
+    <footer class="draw-status cdr-statusbar">
+      <span class="cdr-chip" id="st-fill-chip" data-i18n-title="cdr.status_fill"></span>
+      <span class="cdr-chip" id="st-stroke-chip" data-i18n-title="cdr.status_stroke"></span>
       <span id="st-tool"></span>
       <span id="st-page"></span>
       <span id="st-layer"></span>
       <span id="st-count"></span>
       <span id="st-sel"></span>
+      <span id="st-metrics"></span>
       <span class="grow"></span>
       <span id="st-coord" class="mono"></span>
-      <span id="st-zoom" class="mono"></span>
+      <button id="st-zoom" class="mono" type="button" data-i18n-title="cdr.status_zoom"></button>
       <span id="st-msg" class="dim"></span>
     </footer>
   </div>
   <div class="v50-float-host" id="v50-float-host"></div>
+  <div class="cdr-popover" id="cdr-popover" hidden></div>
   <div class="draw-size-tip" id="draw-size-tip" hidden></div>
   <div class="v52-pagesetup" id="v52-pagesetup" hidden>
     <div class="v52-pagesetup__panel" role="dialog" aria-label="页面设置">
-      <div class="v52-pagesetup__head"><b>页面设置</b><button class="dbtn dbtn--sm" id="v52-ps-close" type="button" title="关闭">×</button></div>
+      <div class="v52-pagesetup__head"><b data-i18n="cdr.mi_pagesetup"></b><button class="dbtn dbtn--sm" id="v52-ps-close" type="button" title="关闭">×</button></div>
       <div class="draw-row"><span class="draw-label">纸张预设</span>
         <select id="v52-ps-preset" class="draw-sel">
           <option value="a4">A4</option>
@@ -785,9 +882,22 @@
         <span class="draw-label">高度</span><input id="v52-ps-h" class="draw-num" type="number" min="1" step="any" value="1000"></div>
       <div class="draw-row"><span class="draw-label">背景色</span><input id="v52-ps-bg" class="draw-color" type="color" value="#ffffff">
         <label class="draw-check"><input id="v52-ps-grid" type="checkbox" checked><span>显示网格</span></label></div>
+      <div class="draw-row"><span class="draw-label" data-i18n="cdr.ps_bgtype"></span>
+        <select id="v60-ps-bgtype" class="draw-sel">
+          <option value="none" data-i18n="cdr.ps_bg_none"></option>
+          <option value="solid" selected data-i18n="cdr.ps_bg_solid"></option>
+          <option value="gradient" data-i18n="cdr.ps_bg_gradient"></option>
+        </select>
+      </div>
+      <div class="draw-row" id="v60-ps-grad-row" hidden>
+        <span class="draw-label" data-i18n="cdr.ps_grad_from"></span><input id="v60-ps-grad-from" class="draw-color" type="color" value="#ffffff">
+        <span class="draw-label" data-i18n="cdr.ps_grad_to"></span><input id="v60-ps-grad-to" class="draw-color" type="color" value="#cfe4ff">
+        <span class="draw-label" data-i18n="cdr.ps_grad_angle"></span><input id="v60-ps-grad-angle" class="draw-num" type="number" min="0" max="360" step="1" value="0">
+      </div>
+      <div class="draw-row"><label class="draw-check"><input id="v60-ps-pagefx" type="checkbox" checked><span data-i18n="cdr.ps_pagefx"></span></label></div>
       <div class="v52-pagesetup__foot">
-        <button class="dbtn dbtn--sm" id="v52-ps-cancel" type="button">取消</button>
-        <button class="dbtn dbtn--sm dbtn--primary" id="v52-ps-apply" type="button">应用</button>
+        <button class="dbtn dbtn--sm" id="v52-ps-cancel" type="button" data-i18n="cdr.cancel"></button>
+        <button class="dbtn dbtn--sm dbtn--primary" id="v52-ps-apply" type="button" data-i18n="cdr.ok"></button>
       </div>
     </div>
   </div>

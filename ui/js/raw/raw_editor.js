@@ -22,6 +22,11 @@ import {
   buildPivot, pivotFingerprint, aggregate, PIVOT_AGGS,
 } from '../editor/gridkit.js';
 import { computeCf, CF_COLORS } from '../editor/cf.js';
+import { ACT_LABELS, RIBBON_TAB_ALL, getActiveRibbonTab, makeActions } from '../editor/xl/actions.js';
+import { visWidths, visWidth, visOffsets, hiddenSet, nextVisibleRow, nextVisibleCol } from '../editor/xl/geom.js';
+import { applyCellExtras } from '../editor/xl/grid_v6.js';
+import { openHideMenu } from '../editor/xl/modals.js';
+import { buildEditBar } from '../editor/xl/chrome.js';
 
 const ROW_H = 30;
 const HEAD_H = 30;
@@ -67,8 +72,19 @@ export async function openRawEditor() {
   let pasteOptionState = { lastMode: null, button: null };            // V4.3 X2
   let traceState = { active: false, refs: [], precedents: [], dependents: [], activeCell: null }; // V4.4 F3
   let pivotState = { active: false, spec: null, stale: false, result: null, fingerprint: '' }; // V5.1 M6
+  // V6.0 session state
+  let hidden = { rows: [], cols: [] };
+  let showFormulas = false;
+  let autoSave = false;
+  let qatItems = ['save', 'undo', 'redo'];
+  let viewMode = 'normal';
+  let printOpts = { margins: 'normal', orient: 'portrait', paper: 'A4', scale: 100, gridlines: true, titles: false, repeatRows: false };
+  let showComments = true;
+  let calcManual = false;
+  let xlActions = null;
+  let rowOffsets = [0];
   function setRawZoom(z) {
-    rawZoom = clamp(Math.round(z * 10) / 10, 0.5, 2);
+    rawZoom = clamp(Math.round(z * 100) / 100, 0.1, 4);
     if (gridEl) gridEl.style.zoom = String(rawZoom);
     if (statusCtx && statusCtx.syncZoom) statusCtx.syncZoom(rawZoom);
   }
@@ -77,9 +93,24 @@ export async function openRawEditor() {
     rid: ++menuRid, currentRid: () => menuRid,
   });
 
-  const totalW = () => ROWNUM_W + widths.reduce((a, b) => a + b, 0);
-  const colX = (ci) => ROWNUM_W + widths.slice(0, ci - 1).reduce((a, b) => a + b, 0);
-  const rowY = (r) => HEAD_H + (r - 1) * ROW_H;
+  const totalW = () => ROWNUM_W + visWidths(widths, hidden.cols).reduce((a, b) => a + b, 0);
+  const colX = (ci) => ROWNUM_W + visWidths(widths, hidden.cols).slice(0, ci - 1).reduce((a, b) => a + b, 0);
+  const rowH = (r) => (hiddenSet(hidden.rows).has(r) ? 0 : ROW_H);
+  const rebuildRowOffsets = () => { rowOffsets = visOffsets(total, () => ROW_H, hidden.rows); };
+  const rowY = (r) => HEAD_H + (rowOffsets[Math.max(0, r - 1)] || 0);
+  const rowSpanH = (r0, r1) => (rowOffsets[Math.max(0, r1)] || 0) - (rowOffsets[Math.max(0, r0 - 1)] || 0);
+  const setHidden = (hiddenRows, hiddenCols) => {
+    // D-08/D-09: shared guard with E2 UI path — clamp to valid bounds and keep >=1 visible row/col.
+    // Do not shadow the outer worksheet `cols` array with the hidden-columns argument.
+    const maxR = Math.max(1, total), maxC = Math.max(1, cols.length);
+    const clean = (list, max) => Array.from(new Set((list || []).map(Number)
+      .filter((x) => Number.isInteger(x) && x >= 1 && x <= max))).sort((a, b) => a - b);
+    const nextRows = clean(hiddenRows, maxR), nextCols = clean(hiddenCols, maxC);
+    if (nextRows.length >= maxR || nextCols.length >= maxC) return false;
+    hidden = { rows: nextRows, cols: nextCols };
+    rebuildRowOffsets(); clampSelection(); paintHead(); paintWindow(); paintSelection();
+    return true;
+  };
   const shiftX = (c) => colX(c) + (c <= freeze.cols ? gridEl.scrollLeft : 0);
   const shiftY = (r) => rowY(r) + (r <= freeze.rows ? gridEl.scrollTop : 0);
   const cellRef = (r, c) => colLetter(c) + r;
@@ -90,15 +121,17 @@ export async function openRawEditor() {
   const clampCell = (r, c) => ({ r: clamp(r, 1, Math.max(1, total)), c: clamp(c, 1, cols.length) });
 
   function Root_err(e) { return (e && e.message) || String(e); }
+  const norm = (s) => String(s || '').replace(/\r\n?/g, '\n').replace(/\n+$/, '');
 
   /* ---------------- DOM ---------------- */
-  const nameBox = h('input', { class: 'editor-name', 'aria-label': 'cell', spellcheck: 'false' });
-  const formula = h('input', { class: 'editor-formula', spellcheck: 'false', placeholder: t('editor.hint') });
-  const undoBtn = h('button', { class: 'icon-btn', title: t('editor.undo'), html: icon('undo', 16), onclick: () => doUndo() });
-  const redoBtn = h('button', { class: 'icon-btn', title: t('editor.redo'), html: icon('redo', 16), onclick: () => doRedo() });
-  const bar = h('div', { class: 'editor-bar' }, nameBox, h('span', { class: 'editor-fx' }, 'ƒx'), formula, undoBtn, redoBtn);
+  const editBarCtx = {};
+  const bar = buildEditBar(editBarCtx);
+  const nameBox = editBarCtx.nameBox;
+  const formula = editBarCtx.formula;
+  const undoBtn = h('button', { class: 'icon-btn', type: 'button', dataset: { act: 'undo', xlInline: '1', xlLegacyDisabled: '1' }, title: t('xl.qat_undo'), html: icon('undo', 16), onclick: () => doUndo() });
+  const redoBtn = h('button', { class: 'icon-btn', type: 'button', dataset: { act: 'redo', xlInline: '1', xlLegacyDisabled: '1' }, title: t('xl.qat_redo'), html: icon('redo', 16), onclick: () => doRedo() });
 
-  const toolBtn = (label, title, fn, cls = 'ed-btn', act = null) => h('button', { class: cls, title, dataset: act ? { act } : undefined, onclick: fn }, label);
+  const toolBtn = (label, title, fn, cls = 'ed-btn', act = null) => h('button', { class: cls, title, dataset: act ? { act, xlInline: '1' } : undefined, onclick: fn }, label);
   const statEl = h('span', { class: 'ed-stats small dim' });
   const filterStatus = h('span', { class: 'ed-filter-status small dim' }, '');
   const controls = {
@@ -113,14 +146,15 @@ export async function openRawEditor() {
     paste: toolBtn(t('editor.paste'), t('editor.paste') + ' (Ctrl+V)', () => doPaste(), 'ed-btn', 'paste'),
     find: toolBtn(t('editor.find'), t('editor.find') + ' (Ctrl+F)', () => toggleFind(true), 'ed-btn', 'find'),
     // V3.9 SH1/SH2: style (no numfmt), border, validation, freeze, and split.
-    style: h('button', { class: 'ed-btn ed-hasmenu', title: t('editor.style'), dataset: { act: 'style' }, onclick: (e) => openRawStyleMenu(e.currentTarget) }, t('editor.style')),
-    border: h('button', { class: 'ed-btn ed-hasmenu', title: t('editor.border'), dataset: { act: 'border' }, onclick: (e) => openBorderMenu(e.currentTarget, { ...menuCtx(), cmd: 'raw_border' }) }, t('editor.border')),
-    valid: h('button', { class: 'ed-btn ed-hasmenu', title: t('editor.valid'), dataset: { act: 'validation' }, onclick: (e) => openValidationMenu(e.currentTarget, { ...menuCtx(), cmd: 'raw_validation_add', cmdClear: 'raw_validation_clear' }) }, t('editor.valid')),
-    freeze: h('button', { class: 'ed-btn ed-hasmenu', title: t('editor.freeze'), dataset: { act: 'freeze' }, onclick: (e) => openFreezeMenu(e.currentTarget, { ...menuCtx(), cmd: 'raw_freeze' }) }, t('editor.freeze')),
-    split: h('button', { class: 'ed-btn ed-hasmenu', title: t('editor.split'), dataset: { act: 'split' }, onclick: (e) => doSplit(e.currentTarget) }, t('editor.split')),
-    func: h('button', { class: 'ed-btn ed-hasmenu', title: t('editor.func'), dataset: { act: 'func' }, onclick: (e) => openFuncMenu(e.currentTarget, insertFunction) }, t('editor.func')),
+    style: h('button', { class: 'ed-btn ed-hasmenu', title: t('editor.style'), dataset: { act: 'style', xlInline: '1' }, onclick: (e) => openRawStyleMenu(e.currentTarget) }, t('editor.style')),
+    border: h('button', { class: 'ed-btn ed-hasmenu', title: t('editor.border'), dataset: { act: 'border', xlInline: '1' }, onclick: (e) => openBorderMenu(e.currentTarget, { ...menuCtx(), cmd: 'raw_border' }) }, t('editor.border')),
+    valid: h('button', { class: 'ed-btn ed-hasmenu', title: t('editor.valid'), dataset: { act: 'validation', xlInline: '1' }, onclick: (e) => openValidationMenu(e.currentTarget, { ...menuCtx(), cmd: 'raw_validation_add', cmdClear: 'raw_validation_clear' }) }, t('editor.valid')),
+    freeze: h('button', { class: 'ed-btn ed-hasmenu', title: t('editor.freeze'), dataset: { act: 'freeze', xlInline: '1' }, onclick: (e) => openFreezeMenu(e.currentTarget, { ...menuCtx(), cmd: 'raw_freeze' }) }, t('editor.freeze')),
+    split: h('button', { class: 'ed-btn ed-hasmenu', title: t('editor.split'), dataset: { act: 'split', xlInline: '1' }, onclick: (e) => doSplit(e.currentTarget) }, t('editor.split')),
+    func: h('button', { class: 'ed-btn ed-hasmenu', title: t('editor.func'), dataset: { act: 'func', xlInline: '1' }, onclick: (e) => openFuncMenu(e.currentTarget, insertFunction) }, t('editor.func')),
     goto: toolBtn(t('editor.goto'), t('editor.goto') + ' (F5)', () => doGoTo(), 'ed-btn', 'goto'),
   };
+  controls.validation = controls.valid; // DSL uses `validation` (data-act="validation"); raw H5 contract
   let gridLinesOn = true;
   const handlers = {
     ...Object.fromEntries(Object.entries(controls).map(([k, el]) => [k, () => el.click()])),
@@ -134,9 +168,9 @@ export async function openRawEditor() {
   controls.print_preview = toolBtn(t('editor.print_preview'), t('editor.print_preview'), () => handlers.print_preview(), 'ed-btn', 'print_preview');
   controls.freeze_quick = h('button', { class: 'ed-btn ed-hasmenu', title: t('editor.freeze_quick'), dataset: { act: 'freeze_quick' },
     onclick: (e) => handlers.freeze_quick(e.currentTarget) }, t('editor.freeze_quick'));
-  controls.style_gallery = h('button', { class: 'ed-btn ed-hasmenu', title: t('editor.style_gallery'), dataset: { act: 'style_gallery' },
+  controls.style_gallery = h('button', { class: 'ed-btn ed-hasmenu', title: t('editor.style_gallery'), dataset: { act: 'style_gallery', xlInline: '1' },
     onclick: (e) => handlers.style_gallery(e.currentTarget) }, t('editor.style_gallery'));
-  controls.cf = h('button', { class: 'ed-btn ed-hasmenu', title: t('editor.cf'), dataset: { act: 'cf' },
+  controls.cf = h('button', { class: 'ed-btn ed-hasmenu', title: t('editor.cf'), dataset: { act: 'cf', xlInline: '1' },
     onclick: (e) => handlers.cf(e.currentTarget) }, t('editor.cf'));
   handlers.style_gallery = (el) => openStyleGallery(el || qs('.editor-ribbon [data-act="style_gallery"]'), {
     mode: 'raw', cmd: 'raw_style', nr: normRange(), patchCall, onApplied: () => {},
@@ -156,11 +190,22 @@ export async function openRawEditor() {
   handlers.freeze_quick = (el) => openFreezeQuickMenu(el || qs('.editor-ribbon [data-act="freeze_quick"]'), {
     cmd: 'raw_freeze', freeze, patchCall, onApplied: () => {},
   });
+  const qatSaveBtn = h('button', { class: 'icon-btn', type: 'button', dataset: { act: 'qat-save', xlInline: '1' }, title: t('xl.qat_save'), html: icon('save', 16), onclick: () => doApply() });
+  const qatExportBtn = h('button', { class: 'icon-btn', type: 'button', dataset: { act: 'qat-export', xlInline: '1' }, title: t('xl.qat_export'), html: icon('export', 16), onclick: () => doApply() });
+  const qatCustomBtn = h('button', { class: 'icon-btn', type: 'button', dataset: { act: 'qat-custom' }, title: t('xl.act_qat_custom') }, '▾');
+  const syncQat = () => {
+    qatSaveBtn.hidden = !qatItems.includes('save');
+    undoBtn.hidden = !qatItems.includes('undo');
+    redoBtn.hidden = !qatItems.includes('redo');
+    qatExportBtn.hidden = !qatItems.includes('export');
+  };
+  syncQat();
   const ribbonCtx = {
-    mode: 'raw', controls, handlers,
-    qat: [undoBtn, redoBtn,
-      h('button', { class: 'btn btn--sm btn--ghost', html: icon('close', 14) + `<span>${t('raw.revert')}</span>`, onclick: () => requestClose() }),
-      h('button', { class: 'btn btn--sm btn--primary', html: icon('check', 14) + `<span>${t('raw.apply')}</span>`, onclick: () => doApply() })],
+    mode: 'raw', controls, handlers, qat: [qatSaveBtn, undoBtn, redoBtn, qatExportBtn, qatCustomBtn],
+    autoSave, qatItems: () => qatItems.slice(), setQatItems: (items) => { qatItems = items.slice(); syncQat(); },
+    onAutoSave: (on) => { autoSave = !!on; toast(t(on ? 'xl.status_auto_on' : 'xl.status_auto_off'), 'info'); },
+    onSearch: (q) => { toggleFind(true); if (q) { findInp.value = q; runFind(); } },
+    onTabClick: (id) => { if (id === 'file') ribbonCtx.syncBackstage?.(); },
     onFill: async (vals, direction) => {
       const nr = normRange();
       const block = direction === 'row' ? [vals] : vals.map((v) => [v]);
@@ -178,7 +223,7 @@ export async function openRawEditor() {
     h('span', { class: 'ed-lab' }, t('editor.find')), findInp,
     h('button', { class: 'ed-btn', title: t('editor.prev'), onclick: () => stepFind(-1) }, '◀'),
     h('button', { class: 'ed-btn', title: t('editor.next'), onclick: () => stepFind(1) }, '▶'),
-    h('button', { class: 'ed-btn', type: 'button', dataset: { act: 'find-all' }, onclick: () => doFindAll() }, t('editor.find_all')),
+    h('button', { class: 'ed-btn', type: 'button', dataset: { act: 'find-all', xlInline: '1' }, onclick: () => doFindAll() }, t('editor.find_all')),
     h('label', { class: 'small dim row', style: { gap: '4px' } }, caseChk, t('editor.match_case')),
     h('span', { class: 'ed-lab' }, t('editor.replace')), replInp,
     toolBtn(t('editor.replace_all'), t('editor.replace_all'), () => doReplaceAll()),
@@ -195,8 +240,13 @@ export async function openRawEditor() {
   gridEl.appendChild(canvas);
 
   const editBadge = h('span', { class: 'edited-badge' });
-  statusCtx = { left: h('span', { class: 'row', style: { gap: '10px' } }, editBadge, filterStatus,
-      h('span', { class: 'small dim' }, t('raw.hint'))) };
+  statusCtx = {
+    mode: 'raw', viewMode,
+    left: h('span', { class: 'row', style: { gap: '10px' } }, editBadge, filterStatus,
+      h('span', { class: 'small dim' }, t('raw.hint'))),
+    right: [h('button', { class: 'icon-btn', type: 'button', dataset: { act: 'drawer-close', xlInline: '1' }, html: icon('close', 14), title: t('xl.act_drawer_close'), onclick: () => requestClose() })],
+    onZoom: setRawZoom,
+  };
   const statusbar = buildStatusBar(statusCtx);
   let sheettabbar = null;
   const pivotView = h('div', { class: 'v51-pivot-view', hidden: true });
@@ -234,8 +284,44 @@ export async function openRawEditor() {
   }
   paintSheetBar();
 
-  const drawer = h('div', { class: 'editor-drawer editor-drawer--xl', role: 'dialog', 'aria-modal': 'true' },
+  const drawer = h('div', { class: 'editor-drawer editor-drawer--xl', role: 'dialog', 'aria-modal': 'true', dataset: { mode: 'raw' } },
     h('div', { class: 'drawer__edge' }), ribbonWrap, bar, findbar, gridEl, pivotView, sheettabbar, statusbar);
+  const totalVisibleWidth = () => totalW();
+  const visibleWidth = (c0, c1) => visWidths(widths, hidden.cols).slice(Math.max(0, c0 - 1), Math.max(0, c1)).reduce((a, b) => a + b, 0);
+  const visibleHeight = (r0, r1) => (rowOffsets[Math.max(0, Math.min(total, r1))] || 0) - (rowOffsets[Math.max(0, r0 - 1)] || 0);
+  xlActions = makeActions({
+    mode: 'raw',
+    getState: () => ({
+      nr: normRange(), sel, active, total, cols, rowsData, widths, hidden, showFormulas,
+      sheetNames: [], sheetActive: 0, sheetColors: [], sparklines: [], charts: [], protected: false,
+      autoSave, qatItems, viewMode, zoom: rawZoom, printOpts, showComments, calcManual,
+    }),
+    legacyHandlers: handlers,
+    menuCtx: () => ({ nr: normRange(), freeze, patchCall, rid: ++menuRid }),
+    callPatch: patchCall,
+    applyStyle: (patchObj, nr) => patchCall('raw_style', { r0: nr.r0, c0: nr.c0, r1: nr.r1, c1: nr.c1, patch: patchObj }),
+    setZoom: setRawZoom, setHidden,
+    setAutoSave: (v) => { autoSave = !!v; ribbonCtx.syncAutoSave?.(autoSave); },
+    setShowFormulas: (v) => { showFormulas = !!v; paintWindow(); paintSelection(); },
+    setViewMode: (m) => { viewMode = m; gridEl.classList.toggle('view-pagelayout', m === 'pagelayout'); gridEl.classList.toggle('view-pagebreak', m === 'pagebreak'); statusCtx.syncViewMode(m); },
+    setPrintOpts: (p) => { printOpts = { ...printOpts, ...p }; },
+    setQatItems: ribbonCtx.setQatItems, qatItems: ribbonCtx.qatItems,
+    setCalcManual: (v) => { calcManual = !!v; },
+    toggleCommentTips: () => { showComments = !showComments; },
+    syncBackstage: () => ribbonCtx.syncBackstage?.({ sheets: 1, rows: total, cols: cols.length, edits: patchInfo.n_edits }),
+    gridEl, totalVisibleWidth, visibleWidth, visibleHeight,
+    scrollToSelection: (nr) => ensureVisible(nr.r0, nr.c0),
+    repaintAll: () => { paintHead(); paintWindow(); paintSelection(); },
+    rowHeight: () => ROW_H, colWidth: (c) => visWidth(widths, c, hidden.cols),
+    exportEdited: doApply, exportWorkbookXlsx: doApply, doUndo, doRedo, requestClose,
+    commitEdit, insertFunction, doFindAll, toggleFind,
+    doPivotAction, applyPasteMode,
+    toggleGrid: (force) => { gridLinesOn = force === undefined ? !gridLinesOn : !!force; gridEl.classList.toggle('no-grid', !gridLinesOn); },
+    gridOn: () => gridLinesOn,
+    clearFilter: () => { filterState.recompute(rowsData); syncFilterStatus(); paintWindow(); },
+  });
+  drawer.addEventListener('click', xlActions.dispatch);
+  xlActions.syncDisabled(drawer);
   const scrim = h('div', { class: 'scrim', onclick: () => requestClose() });
   (qs('#layers') || document.body).append(scrim, drawer);
   pushLayer(() => { if (!closed) forceClose(); });
@@ -247,14 +333,25 @@ export async function openRawEditor() {
     corner.addEventListener('mousedown', () => selectAll());
     headEl.appendChild(corner);
     cols.forEach((cname, i) => {
-      const cell = h('div', { class: `eg-hcell ${i + 1 <= freeze.cols ? 'is-fcol' : ''}`, style: { width: widths[i] + 'px', height: HEAD_H + 'px' }, title: cname + ' · ' + t('raw.rename'), dataset: { c: String(i + 1) } }, h('span', { class: 'eg-hname' }, `${colLetter(i + 1)} · ${cname}`));
+      const c = i + 1;
+      if (hiddenSet(hidden.cols).has(c)) return;
+      const headActive = c >= normRange().c0 && c <= normRange().c1;
+      const cell = h('div', { class: `eg-hcell ${c <= freeze.cols ? 'is-fcol' : ''} ${headActive ? 'is-head-active' : ''}`, style: { width: visWidth(widths, c, hidden.cols) + 'px', height: HEAD_H + 'px' }, title: cname + ' · ' + t('raw.rename'), dataset: { c: String(c) } }, h('span', { class: 'eg-hname' }, `${colLetter(c)} · ${cname}`));
       cell.addEventListener('mousedown', (e) => {
         if (e.target.classList.contains('eg-resize') || e.target.tagName === 'INPUT') return;
         if (editing) commitEdit();
-        const c = i + 1;
         if (e.shiftKey) { sel.c1 = c; sel.r0 = 1; sel.r1 = Math.max(1, total); }
         else { anchor = { r: 1, c }; active = { r: 1, c }; sel = { r0: 1, c0: c, r1: Math.max(1, total), c1: c }; }
         paintSelection(); gridEl.focus();
+      });
+      cell.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        openHideMenu(cell, {
+          disableHideCols: hidden.cols.length >= cols.length,
+          disableUnhideCols: !hidden.cols.length,
+          onHideCols: () => xlActions?.xlHandlers['hide-cols']?.(cell),
+          onUnhideCols: () => xlActions?.xlHandlers['unhide-cols']?.(cell),
+        });
       });
       cell.addEventListener('dblclick', (e) => {
         e.stopPropagation();
@@ -334,10 +431,18 @@ export async function openRawEditor() {
       }
       const nw = autoWidths();
       for (let i = 0; i < nw.length; i++) widths[i] = nw[i];
+      rebuildRowOffsets();
+      clampSelection();
       layout();
       paintHead();
       paintBadge();
     } catch (e) { toast(Root_err(e), 'err'); }
+  }
+  function clampSelection() {
+    const maxR = Math.max(1, total), maxC = Math.max(1, cols.length);
+    const fix = (p) => ({ r: clamp(p.r, 1, maxR), c: clamp(p.c, 1, maxC) });
+    active = fix(active); anchor = fix(anchor);
+    sel = { r0: clamp(sel.r0, 1, maxR), c0: clamp(sel.c0, 1, maxC), r1: clamp(sel.r1, 1, maxR), c1: clamp(sel.c1, 1, maxC) };
   }
   function syncFilterStatus() {
     filterStatus.textContent = filterState.filters.size
@@ -461,18 +566,31 @@ export async function openRawEditor() {
   function rowNode(row) {
     const r = row.r;
     const frzRow = r <= freeze.rows;
-    const el = h('div', { class: `eg-row ${frzRow ? 'is-frow' : ''} ${frzRow && r === freeze.rows ? 'is-frow-last' : ''}`, dataset: { r: String(r) }, style: { top: rowY(r) + 'px', height: ROW_H + 'px', width: totalW() + 'px' } });
-    const rn = h('div', { class: `eg-rownum ${freeze.cols > 0 ? 'is-fcol' : ''}`, style: { width: ROWNUM_W + 'px' }, dataset: { r: String(r) } }, String(r));
+    const headActive = r >= normRange().r0 && r <= normRange().r1;
+    const el = h('div', { class: `eg-row ${frzRow ? 'is-frow' : ''} ${frzRow && r === freeze.rows ? 'is-frow-last' : ''}`, dataset: { r: String(r) }, style: { top: rowY(r) + 'px', height: rowH(r) + 'px', width: totalW() + 'px' } });
+    const rn = h('div', { class: `eg-rownum ${freeze.cols > 0 ? 'is-fcol' : ''} ${headActive ? 'is-head-active' : ''}`, style: { width: ROWNUM_W + 'px' }, dataset: { r: String(r) } }, String(r));
     rn.addEventListener('mousedown', (e) => {
       if (editing) commitEdit();
       if (e.shiftKey) { sel.r1 = r; sel.c1 = cols.length; }
       else { anchor = { r, c: 1 }; active = { r, c: 1 }; sel = { r0: r, c0: 1, r1: r, c1: cols.length }; }
       paintSelection(); gridEl.focus();
     });
+    rn.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      openHideMenu(rn, {
+        disableHideRows: hidden.rows.length >= total,
+        disableUnhideRows: !hidden.rows.length,
+        onHideRows: () => xlActions?.xlHandlers['hide-rows']?.(rn),
+        onUnhideRows: () => xlActions?.xlHandlers['unhide-rows']?.(rn),
+      });
+    });
     el.appendChild(rn);
     for (let ci = 1; ci <= cols.length; ci++) {
       const c = ci;
+      if (hiddenSet(hidden.cols).has(c)) continue;
       const txt = row.cells ? (row.cells[c - 1] ?? '') : '';
+      const rawCell = (row.raws || [])[c - 1];
+      const displayTxt = showFormulas && typeof rawCell === 'string' && rawCell.startsWith('=') ? rawCell : txt;
       const mark = (row.marks || [])[c - 1] || 0;
       const st = (row.styles || [])[c - 1] || {};
       const isErr = /^#(DIV\/0!|VALUE!|REF!|NAME\?|CIRC!|NUM!)$/.test(String(txt || ''));
@@ -480,8 +598,8 @@ export async function openRawEditor() {
       const frzCol = c <= freeze.cols;
       const vrules = validations.filter((v) => inRange(r, c, v.range));
       const cls = `eg-cell ${isNum ? 'num' : ''} ${mark === 2 ? 'is-formula' : ''} ${isErr ? 'is-error' : ''} ${mark === 1 ? 'is-edited' : ''} ${found.some((f) => f[0] === r && f[1] === c) ? 'is-found' : ''} ${frzRow ? 'is-frow' : ''} ${frzCol ? 'is-fcol' : ''} ${frzCol && c === freeze.cols ? 'is-fcol-last' : ''} ${vrules.length ? 'is-validated' : ''}`;
-      const cell = h('div', { class: cls, style: { width: (widths[c - 1] || 96) + 'px', height: ROW_H + 'px' }, title: String(txt ?? ''), dataset: { r: String(r), c: String(c) } },
-        h('span', { class: 'eg-txt' }, txt === undefined || txt === null ? '' : String(txt)));
+      const cell = h('div', { class: cls, style: { width: visWidth(widths, c, hidden.cols) + 'px', height: rowH(r) + 'px' }, title: String(txt ?? ''), dataset: { r: String(r), c: String(c) } },
+        h('span', { class: 'eg-txt' }, displayTxt === undefined || displayTxt === null ? '' : String(displayTxt)));
       if (frzCol) cell.style.left = colX(c) + 'px';
       // V3.9 SH1: render cell styles and borders from pg.rows[].styles.
       if (st.bold) cell.style.fontWeight = '700';
@@ -521,6 +639,7 @@ export async function openRawEditor() {
           cell.appendChild(h('i', { class: 'eg-cf-bar', style: { width: cf.bar + '%', background: cf.barColor || CF_COLORS.databar } }));
         }
       }
+      applyCellExtras(cell, { r, c, display: displayTxt, raw: rawCell, style: st, showFormulas });
       const activate = (e) => {
         if (e.button !== 0) return;
         if (editing && !(editing.r === r && editing.c === c)) commitEdit();
@@ -541,11 +660,18 @@ export async function openRawEditor() {
   function paintWindow() {
     Array.from(canvas.querySelectorAll('.eg-row')).forEach((n) => n.remove());
     const top = gridEl.scrollTop;
-    const first = Math.max(1, Math.floor((top - HEAD_H) / ROW_H) + 1);
-    const last = Math.min(total, Math.ceil((top + gridEl.clientHeight) / ROW_H) + 4);
+    const hs = hiddenSet(hidden.rows);
+    let first = 1, last = Math.min(total, 1);
+    for (let r = 1; r <= total; r++) {
+      if ((rowOffsets[r] || 0) >= Math.max(0, top - HEAD_H)) { first = r; break; }
+    }
+    for (let r = first; r <= total; r++) {
+      last = r;
+      if ((rowOffsets[r - 1] || 0) > top + gridEl.clientHeight + 4 * ROW_H) break;
+    }
     const frag = document.createDocumentFragment();
     for (let r = first; r <= last; r++) {
-      if (filterState.isVisible(r) && rowsData[r - 1]) frag.appendChild(rowNode(rowsData[r - 1]));
+      if (!hs.has(r) && filterState.isVisible(r) && rowsData[r - 1]) frag.appendChild(rowNode(rowsData[r - 1]));
     }
     canvas.appendChild(frag);
     paintSelection();
@@ -599,8 +725,8 @@ export async function openRawEditor() {
     const disp = cellOf(active.r, active.c);
     if (document.activeElement !== formula) formula.value = raw || disp || '';
     const x = shiftX(nr.c0), y = shiftY(nr.r0);
-    let w = 0; for (let c = nr.c0; c <= nr.c1; c++) w += widths[c - 1] || 96;
-    const hgt = (nr.r1 - nr.r0 + 1) * ROW_H;
+    let w = 0; for (let c = nr.c0; c <= nr.c1; c++) w += visWidth(widths, c, hidden.cols);
+    const hgt = rowSpanH(nr.r0, nr.r1);
     selBox.hidden = false;
     selBox.style.left = x + 'px'; selBox.style.top = y + 'px'; selBox.style.width = w + 'px'; selBox.style.height = hgt + 'px';
     fillHandle.hidden = false;
@@ -614,10 +740,11 @@ export async function openRawEditor() {
 
   function ensureVisible(r, c) {
     const y = rowY(r), x = colX(c);
-    if (y - HEAD_H < gridEl.scrollTop) gridEl.scrollTop = y - HEAD_H;
-    else if (y + ROW_H > gridEl.scrollTop + gridEl.clientHeight) gridEl.scrollTop = y + ROW_H - gridEl.clientHeight + 2;
+    const cw = Math.max(60, visWidth(widths, c, hidden.cols));
+    if (y - HEAD_H < gridEl.scrollTop) gridEl.scrollTop = Math.max(0, y - HEAD_H);
+    else if (y + rowH(r) > gridEl.scrollTop + gridEl.clientHeight) gridEl.scrollTop = y + rowH(r) - gridEl.clientHeight + 2;
     if (x - ROWNUM_W < gridEl.scrollLeft) gridEl.scrollLeft = Math.max(0, x - ROWNUM_W);
-    else if (x + (widths[c - 1] || 96) > gridEl.scrollLeft + gridEl.clientWidth) gridEl.scrollLeft = x + (widths[c - 1] || 96) - gridEl.clientWidth + 2;
+    else if (x + cw > gridEl.scrollLeft + gridEl.clientWidth) gridEl.scrollLeft = x + cw - gridEl.clientWidth + 2;
   }
 
   function updateStats() {
@@ -923,6 +1050,8 @@ export async function openRawEditor() {
     if (mod && k.toLowerCase() === 'x') { e.preventDefault(); doCopy(true); return; }
     if (mod && k.toLowerCase() === 'v') { e.preventDefault(); doPaste(); return; }
     if (mod && k.toLowerCase() === 'f') { e.preventDefault(); toggleFind(true); return; }
+    if (mod && k.toLowerCase() === 'u') { e.preventDefault(); xlActions?.xlHandlers['underline']?.(); return; }
+    if (mod && k === '`') { e.preventDefault(); xlActions?.xlHandlers['show_formulas']?.(); return; }
     if (k === 'F5') { e.preventDefault(); doGoTo(); return; }
     if (k === 'F2') { e.preventDefault(); startEdit(active.r, active.c); return; }
     const dr = k === 'ArrowDown' ? 1 : k === 'ArrowUp' ? -1 : 0;
@@ -931,7 +1060,10 @@ export async function openRawEditor() {
       e.preventDefault();
       const baseR = e.shiftKey ? sel.r1 : active.r;
       const baseC = e.shiftKey ? sel.c1 : active.c;
-      const p = clampCell(baseR + dr, baseC + dc);
+      const p = {
+        r: dr ? nextVisibleRow(hidden.rows, baseR, total, dr) : baseR,
+        c: dc ? nextVisibleCol(hidden.cols, baseC, cols.length, dc * (k === 'Tab' && e.shiftKey ? -1 : 1)) : baseC,
+      };
       if (e.shiftKey) { sel.r1 = p.r; sel.c1 = p.c; }
       else { active = { r: p.r, c: p.c }; anchor = { ...p }; sel = { r0: p.r, c0: p.c, r1: p.r, c1: p.c }; }
       paintSelection();
@@ -1070,7 +1202,7 @@ export async function openRawEditor() {
     get sharedMenuNames() { return ['openBorderMenu', 'openValidationMenu', 'openFreezeMenu', 'openSplitMenu']; },
     // V4.1 Excel-style replica debug hooks
     get ribbonTabs() { return RIBBON_TABS.map((x) => x.id); },
-    get activeRibbonTab() { return (drawer.querySelector('.editor-ribbon-tab.is-active') || {}).dataset?.ribbonTab || 'home'; },
+    get activeRibbonTab() { return getActiveRibbonTab(); },
     get ribbonGroups() {
       const active = (drawer.querySelector('.editor-ribbon-tab.is-active') || {}).dataset?.ribbonTab || 'home';
       return Array.from(drawer.querySelectorAll(`.v41-ribbon-group[data-ribbon-tab="${active}"] .v41-ribbon-group__label`)).map((x) => x.textContent);
@@ -1109,5 +1241,21 @@ export async function openRawEditor() {
     reloadView: () => reload(),
     aggregate: (vals, agg) => aggregate(vals, agg),
     pivotAggs: PIVOT_AGGS.slice(),
+    // V6.0 Excel capability debug hooks (additive only)
+    get ribbonTabAll() { return RIBBON_TAB_ALL.map((x) => x.id); },
+    get autoSave() { return autoSave; },
+    setAutoSave: (v) => { autoSave = !!v; ribbonCtx.syncAutoSave?.(autoSave); },
+    get hidden() { return { rows: hidden.rows.slice(), cols: hidden.cols.slice() }; },
+    setHidden: (rows = [], cols = []) => setHidden(rows, cols),
+    get showFormulas() { return showFormulas; },
+    setShowFormulas: (v) => { showFormulas = !!v; paintWindow(); paintSelection(); },
+    removeDuplicates: (args = {}) => {
+      const nr = normRange();
+      const r0 = args.r0 ?? nr.r0, c0 = args.c0 ?? nr.c0, r1 = args.r1 ?? nr.r1, c1 = args.c1 ?? nr.c1;
+      return callPatch('raw_remove_duplicates', {
+        r0, c0, r1, c1, key_cols: args.key_cols || args.keyCols || [], has_header: args.has_header ?? args.hasHeader ?? true,
+      });
+    },
+    get xlErrors() { return xlActions ? xlActions.xlErrors.slice() : []; },
   };
 }
