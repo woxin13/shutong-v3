@@ -219,6 +219,13 @@ pub fn run(guismoke: bool) {
             cmd::name_add,
             cmd::name_remove,
             cmd::name_list,
+            // V6.0 Excel capabilities (E1 / E3 / E6 / E7)
+            cmd::editor_remove_duplicates,
+            cmd::raw_remove_duplicates,
+            cmd::sheet_set_color,
+            cmd::editor_sheet_protect,
+            cmd::editor_spark_add,
+            cmd::editor_spark_remove,
         ]);
 
     if let Err(e) = builder.run(tauri::generate_context!()) {

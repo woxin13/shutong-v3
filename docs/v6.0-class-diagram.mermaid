@@ -1,0 +1,278 @@
+classDiagram
+    %% ===== Rust 数据模型（src/model.rs, src/sheet.rs, src/state.rs）=====
+    class CellStyle {
+        +bool bold
+        +bool italic
+        +String align
+        +String color
+        +String bg
+        +String numfmt
+        +bool[4] borders
+        +String border_color
+        +String border_style
+        +bool wrap
+        +bool underline
+        +u8 indent
+        +String valign
+        +String font
+        +f32 font_size
+    }
+    class SheetSpark {
+        +u32 id
+        +usize r
+        +usize c
+        +String range
+        +String kind
+        +String color
+        +bool markers
+    }
+    class SheetChart {
+        +u32 id
+        +usize anchor_row
+        +usize anchor_col
+        +f64 w
+        +f64 h
+        +String kind
+        +String source
+        +String title
+        +String palette
+        +i32 z
+    }
+    class SheetModel {
+        +Vec~String~ cols
+        +usize rows
+        +Vec~Vec~Cell~~ cells
+        +Vec~Vec~CellStyle~~ styles
+        +Vec~[usize;4]~ merges
+        +Vec~CfRule~ cf_rules
+        +Vec~ValidationRule~ validations
+        +HashMap comments
+        +HashMap links
+        +Vec~SheetChart~ charts
+        +bool protected
+        +Vec~SheetSpark~ sparklines
+        +Option~Value~ pivot
+        +Snapshot snapshot()$?
+        +EditorPatch remove_duplicates(r0,c0,r1,c1,key_cols,has_header)
+        +EditorPatch spark_add(r,c,range,kind,color,markers)
+        +EditorPatch spark_remove(id)
+        +remap_after_dim_change(axis,at,delta)
+        +EditorPatch insert_rows(at,count)
+        +EditorPatch delete_rows(at,count)
+    }
+    class Snapshot {
+        +Vec~Vec~CellStyle~~ styles
+        +Vec~[usize;4]~ merges
+        +Vec~CfRule~ cf_rules
+        +Vec~SheetChart~ charts
+        +bool protected
+        +Vec~SheetSpark~ sparklines
+    }
+    class WorkbookModel {
+        +Vec~SheetModel~ sheets
+        +Vec~String~ names
+        +Vec~String~ colors
+        +usize active
+        +WorkbookView view()
+    }
+    class WorkbookView {
+        +Vec~String~ names
+        +usize active
+        +String sheet
+        +Vec~String~ colors
+    }
+    class EditorMeta {
+        +Vec~String~ cols
+        +Vec~CfRule~ cf_rules
+        +Option~WorkbookView~ workbook
+        +Vec~SheetChart~ charts
+        +bool protected
+        +Vec~SheetSpark~ sparklines
+    }
+    class EditorPage {
+        +Vec~EditorRow~ rows
+        +Vec~[usize;4]~ merges
+        +Vec~SheetChart~ charts
+        +bool protected
+        +Vec~SheetSpark~ sparklines
+    }
+    class EditorPatch {
+        +bool ok
+        +Vec~EditorCellChange~ changed
+        +usize undo_depth
+        +Vec~SheetChart~ charts
+        +u32 duplicates_removed
+        +bool protected
+        +Vec~SheetSpark~ sparklines
+    }
+    SheetModel "1" *-- "1" Snapshot : undo/redo
+    SheetModel "1" o-- "0..*" CellStyle : styles
+    SheetModel "1" o-- "0..*" SheetSpark : sparklines
+    SheetModel "1" o-- "0..*" SheetChart : charts
+    WorkbookModel "1" *-- "0..*" SheetModel : sheets
+    WorkbookModel ..> WorkbookView : view()
+    WorkbookView <.. EditorMeta : workbook?
+    SheetModel ..> EditorMeta : meta()
+    SheetModel ..> EditorPage : page()
+    SheetModel ..> EditorPatch : commands
+
+    %% ===== Tauri 命令层（src/cmd.rs）=====
+    class CmdLayer {
+        <<module: src/cmd.rs>>
+        +ensure_editable(g) AppResult
+        +editor_remove_duplicates(r0,c0,r1,c1,key_cols,has_header) EditorPatch
+        +raw_remove_duplicates(r0,c0,r1,c1,key_cols,has_header) EditorPatch
+        +sheet_set_color(idx,color) WorkbookView
+        +editor_sheet_protect(on) EditorPatch
+        +editor_spark_add(r,c,range,kind,color,markers) EditorPatch
+        +editor_spark_remove(id) EditorPatch
+        +editor_style(r0,c0,r1,c1,patch) EditorPatch
+        +raw_style(r0,c0,r1,c1,patch) EditorPatch
+    }
+    CmdLayer ..> SheetModel : guard + mutate
+    CmdLayer ..> WorkbookModel : colors sync
+
+    %% ===== Excel 前端模块（A 泳道）=====
+    class XlRibbon {
+        <<module: ui/js/editor/xl/ribbon.js>>
+        +RIBBON_TABS
+        +RIBBON_TAB_ALL
+        +ACT_LABELS
+        +buildRibbon(ctx) HTMLElement
+        +switchRibbonTab(id,root) void
+        +filterRibbonControls(controls,mode)
+    }
+    class XlChrome {
+        <<module: ui/js/editor/xl/chrome.js>>
+        +buildTitleBar(ctx) HTMLElement
+        +buildEditBar(ctx) HTMLElement
+        +buildStatusBar(ctx) HTMLElement
+        +buildSheetTabBar(ctx) HTMLElement
+        +buildBackstage(ctx) HTMLElement
+        +buildHelp(ctx) HTMLElement
+    }
+    class XlActions {
+        <<module: ui/js/editor/xl/actions.js>>
+        +PROTECTED_DISABLED_ACTS
+        +makeActions(ctx)
+        +disabledRegistry(ctx) Set
+        +syncDisabled() void
+    }
+    class XlGridV6 {
+        <<module: ui/js/editor/xl/grid_v6.js>>
+        +applyCellExtras(cell,row,c,st) void
+        +sparkSvg(spark,values) SVGElement
+        +wrapRowHeight(row,defaultH) number
+    }
+    class EditorClosure {
+        <<module: ui/js/editor/editor.js>>
+        +openEditor() Promise
+        +setEditorZoom(z) void
+        +window.__editor
+    }
+    class RawEditorClosure {
+        <<module: ui/js/raw/raw_editor.js>>
+        +openRawEditor() Promise
+        +setRawZoom(z) void
+        +window.__rawEditor
+    }
+    class GridUi {
+        <<module: ui/js/editor/gridui.js>>
+        +openFillMenu()
+        +openNumfmtMenu()
+        +openCfManager()
+        +openPrintPreview()
+        +re-export RIBBON_TABS/buildRibbon/...
+    }
+    EditorClosure --> XlRibbon : ctx
+    EditorClosure --> XlChrome : ctx
+    EditorClosure --> XlActions : ctx
+    EditorClosure --> XlGridV6 : ctx
+    RawEditorClosure --> XlRibbon : mode=raw
+    RawEditorClosure --> XlChrome : mode=raw
+    GridUi ..> XlRibbon : re-export
+    XlRibbon --> XlChrome : titlebar/tabbar
+    XlActions --> CmdLayer : invoke
+    EditorClosure --> CmdLayer : invoke
+    RawEditorClosure --> CmdLayer : raw_* invoke
+
+    %% ===== CorelDRAW 前端模块（B 泳道）=====
+    class DrawState {
+        <<module: ui/js/draw/draw.js>>
+        +shapes[]
+        +selection[]
+        +tool
+        +pages[]
+        +activePage
+        +style
+        +copyPropsMode
+        +showPageFx
+        +window.__draw
+        +startPointerAction(e,p)
+        +onPointerMove(e)
+        +endPointer(e)
+        +snapshot() string
+        +commitHistory(before)
+        +applyStyle(fn)
+        +scaleShapeToBox(sh,ob,nb)
+        +drawScene(c,opts)
+        +buildSvg(grid,transparent)
+        +projectJson() string
+    }
+    class CdrChrome {
+        <<module: ui/js/draw/cdr/chrome.js>>
+        +TOOL_SLOTS
+        +DOCKER_ALIASES
+        +mount(ctx)
+    }
+    class CdrPalette {
+        <<module: ui/js/draw/cdr/palette.js>>
+        +buildPaletteV2()
+        +applyPaletteColor(hex|null,target)
+    }
+    class CdrOutlinePen {
+        <<module: ui/js/draw/cdr/outline_pen.js>>
+        +openOutlinePen()
+    }
+    class CdrXform {
+        <<module: ui/js/draw/cdr/xform.js>>
+        +applyPercentScale(pct,center)
+        +applyScaleToCopies(pct,copies,center)
+    }
+    class CdrObjMgrSearch {
+        <<module: ui/js/draw/cdr/objmgr_search.js>>
+        +filterRows(rows,query,type)
+        +highlightMatches(el,query)
+    }
+    class CdrPageBg {
+        <<module: ui/js/draw/cdr/page_bg.js>>
+        +applyBgGrad(page,grad)
+        +svgPageBg(page)
+        +canvasPageBg(c,page)
+    }
+    class CdrMetrics {
+        <<module: ui/js/draw/cdr/metrics.js>>
+        +metricsInfo() string
+    }
+    class CdrCopyProps {
+        <<module: ui/js/draw/cdr/copy_props.js>>
+        +openCopyProps()
+        +applyCopiedFields(dst,snap,fields)
+    }
+    class CdrToolsSmall {
+        <<module: ui/js/draw/cdr/tools_small.js>>
+        +cropTo(rect) bool
+        +freehandAction()
+        +polylineAction()
+        +transparencyAction()
+        +interactiveFillAction()
+    }
+    DrawState --> CdrChrome : mount(ctx)
+    DrawState --> CdrPalette : ctx
+    DrawState --> CdrOutlinePen : ctx
+    DrawState --> CdrXform : ctx
+    DrawState --> CdrObjMgrSearch : ctx
+    DrawState --> CdrPageBg : ctx
+    DrawState --> CdrMetrics : ctx
+    DrawState --> CdrCopyProps : ctx
+    DrawState --> CdrToolsSmall : ctx

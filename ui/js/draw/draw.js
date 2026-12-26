@@ -10,6 +10,15 @@ import { drawChart, chartToCanvas, getTheme } from '../charts/render.js';
 import { palette } from '../charts/palettes.js';
 import { openShortcutModal } from '../editor/gridui.js';
 import { booleanOp } from './boolean.js';
+import * as CdrChrome from './cdr/chrome.js';
+import * as CdrPalette from './cdr/palette.js';
+import * as CdrXform from './cdr/xform.js';
+import * as CdrOutlinePen from './cdr/outline_pen.js';
+import * as CdrObjMgr from './cdr/objmgr_search.js';
+import * as CdrPageBg from './cdr/page_bg.js';
+import * as CdrMetrics from './cdr/metrics.js';
+import * as CdrCopyProps from './cdr/copy_props.js';
+import * as CdrTools from './cdr/tools_small.js';
 
 // V5.2 M3: W/H/PAPER_BG are the active page's geometry (dynamic per page).
 const DEFAULT_W = 1600;
@@ -214,6 +223,10 @@ let baseScale = 0.6;
 let zoom = 1;
 let viewScale = 0.6;
 let action = null;
+// V6.0 view/session state (never written to .sdraw)
+let showPageFx = true;
+let sceneBgGrad = null;
+let cdrCtx = null;
 let editingText = null;
 let editBefore = null;
 let editIsNew = false;
@@ -489,7 +502,7 @@ function pageSizeOf(page) {
   return {
     width: clamp(Math.round(Number(p.width) || DEFAULT_W), 100, 10000),
     height: clamp(Math.round(Number(p.height) || DEFAULT_H), 100, 10000),
-    background: /^#[0-9a-f]{6}$/i.test(String(p.background || '')) ? p.background : '#ffffff',
+    background: p.background === 'none' ? 'none' : (/^#[0-9a-f]{6}$/i.test(String(p.background || '')) ? p.background : '#ffffff'),
   };
 }
 function unitFactor() { return UNIT_TO_PX[doc.unit] || 1; }
@@ -505,7 +518,9 @@ function syncPageGeometry() {
   const cw = Math.round(W * RATIO), ch = Math.round(H * RATIO);
   if (canvas.width !== cw) canvas.width = cw;
   if (canvas.height !== ch) canvas.height = ch;
-  paper.style.background = PAPER_BG;
+  paper.style.background = PAPER_BG === 'none' ? 'transparent' : PAPER_BG;
+  sceneBgGrad = CdrPageBg.normalizeBgGrad(pages[activePage] && pages[activePage].bgGrad);
+  if (cdrCtx) CdrPageBg.paintPaper(cdrCtx);
   return { width: W, height: H, background: PAPER_BG, unit: doc.unit };
 }
 
@@ -1662,7 +1677,8 @@ function drawShape(c, sh, hideText = false, transparent = true, noFilter = false
   if (!noFilter) applyCanvasTransform(c, sh);
   const width = Math.max(0.5, Number(sh.width) || 1);
   c.lineWidth = width;
-  c.strokeStyle = sh.stroke || '#0f172a';
+  const strokeCol = sh.stroke === 'none' || sh.stroke === '' ? '' : (sh.stroke || '#0f172a');
+  c.strokeStyle = strokeCol || 'rgba(0,0,0,0)';
   const patternActive = sh.fill === 'pattern' && canFillShape(sh) && !!sh.pattern;
   const fill = patternActive ? 'none' : (sh.fill && sh.fill !== 'none' ? sh.fill : 'none');
   const doFill = fill !== 'none' || patternActive;
@@ -1734,8 +1750,8 @@ function drawShape(c, sh, hideText = false, transparent = true, noFilter = false
     if (!sh.closed) {
       const ep = openPathEndpoints(sh);
       const size = 11 + width * 2.2;
-      const col = sh.stroke || '#0f172a';
-      if (ep) {
+      const col = strokeCol || '#0f172a';
+      if (ep && strokeCol) {
         const sk = effectiveArrowKind(sh, 'start'), ek = effectiveArrowKind(sh, 'end');
         if (sk !== 'none') drawArrowMarker(c, ep.start.x, ep.start.y, ep.start.fx, ep.start.fy, size, col, sk);
         if (ek !== 'none') drawArrowMarker(c, ep.end.x, ep.end.y, ep.end.fx, ep.end.fy, size, col, ek);
@@ -1753,10 +1769,10 @@ function drawShape(c, sh, hideText = false, transparent = true, noFilter = false
   } else if (T === 'line' || T === 'arrow' || T === 'darrow') {
     c.beginPath(); c.moveTo(sh.x1, sh.y1); c.lineTo(sh.x2, sh.y2); c.stroke();
     const size = 11 + width * 2.2;
-    const col = sh.stroke || '#0f172a';
+    const col = strokeCol || '#0f172a';
     const sk = effectiveArrowKind(sh, 'start'), ek = effectiveArrowKind(sh, 'end');
-    if (sk !== 'none') drawArrowMarker(c, sh.x1, sh.y1, sh.x2, sh.y2, size, col, sk);
-    if (ek !== 'none') drawArrowMarker(c, sh.x2, sh.y2, sh.x1, sh.y1, size, col, ek);
+    if (strokeCol && sk !== 'none') drawArrowMarker(c, sh.x1, sh.y1, sh.x2, sh.y2, size, col, sk);
+    if (strokeCol && ek !== 'none') drawArrowMarker(c, sh.x2, sh.y2, sh.x1, sh.y1, size, col, ek);
   } else if (T === 'rect' || T === 'roundrect') {
     const b = geomBox(sh);
     if (doFill) {
@@ -1814,7 +1830,7 @@ function drawShape(c, sh, hideText = false, transparent = true, noFilter = false
     if (txt) {
       c.setLineDash([]);
       const lay = textLayout(sh);
-      c.font = fontCss(sh); c.fillStyle = sh.stroke || '#0f172a';
+      c.font = fontCss(sh); c.fillStyle = strokeCol || '#0f172a';
       c.textBaseline = 'top';
       if (lay.vertical) {
         c.textAlign = 'center';
@@ -1894,6 +1910,14 @@ function drawOverlay(c, opts) {
     c.save(); c.fillStyle = 'rgba(37,99,235,.10)'; c.strokeStyle = ACCENT; c.lineWidth = 1.4; c.setLineDash([6, 4]);
     c.fillRect(m.x, m.y, m.w, m.h); c.strokeRect(m.x, m.y, m.w, m.h); c.restore();
   }
+  // V6.0 D8: live freehand / polyline draft path
+  if (action && (action.type === 'freehand' || action.type === 'polyline') && action.pts && action.pts.length) {
+    c.save(); c.strokeStyle = (style.stroke && style.stroke !== 'none') ? style.stroke : ACCENT;
+    c.lineWidth = Math.max(1, Number(style.width) || 3); c.lineCap = 'round'; c.lineJoin = 'round'; c.setLineDash([]);
+    c.beginPath(); c.moveTo(action.pts[0][0], action.pts[0][1]);
+    for (let i = 1; i < action.pts.length; i++) c.lineTo(action.pts[i][0], action.pts[i][1]);
+    c.stroke(); c.restore();
+  }
   if (opts.showHandles === false) return;
   for (const sh of sel) {
     if (!sh || sh === hide) continue;
@@ -1950,7 +1974,15 @@ function drawV42TransformHandles(c, sh) {
 function drawScene(c, opts = {}) {
   c.save();
   c.globalAlpha = 1;
-  if (!opts.transparent) { c.fillStyle = PAPER_BG; c.fillRect(0, 0, W, H); }
+  if (!opts.transparent) {
+    if (sceneBgGrad) {
+      c.fillStyle = CdrPageBg.canvasPageGradient(c, sceneBgGrad, W, H) || PAPER_BG;
+      c.fillRect(0, 0, W, H);
+    } else if (PAPER_BG !== 'none') {
+      c.fillStyle = PAPER_BG;
+      c.fillRect(0, 0, W, H);
+    }
+  }
   if (opts.grid !== false) {
     c.save();
     c.lineWidth = 1;
@@ -2083,12 +2115,14 @@ const TOOL_KEYS = {
   rect: 'draw.tool_rect', roundrect: 'draw.tool_roundrect', ellipse: 'draw.tool_ellipse', diamond: 'draw.tool_diamond', triangle: 'draw.tool_triangle',
   polygon: 'draw.tool_polygon', star: 'draw.tool_star', text: 'draw.tool_text', node: 'draw.tool_node',
   eyedropper: 'draw.tool_eyedropper', painter: 'draw.tool_painter',
+  ...CdrChrome.TOOL_KEYS_CDR,
 };
 const TOOL_GLYPHS = {
   select: '↖', pen: '✎', line: '╱', arrow: '➤', darrow: '⇄', rect: '□', roundrect: '▢', ellipse: '◯',
   diamond: '◇', triangle: '△', polygon: '⬡', star: '☆', text: 'T', node: '◉', eyedropper: '⌖', painter: '▣',
+  ...CdrChrome.TOOL_GLYPHS_CDR,
 };
-const TOOL_SHORTCUT = { v: 'select', p: 'pen', l: 'line', a: 'arrow', b: 'darrow', r: 'rect', u: 'roundrect', o: 'ellipse', d: 'diamond', g: 'triangle', m: 'polygon', s: 'star', t: 'text', n: 'node', i: 'eyedropper', k: 'painter' };
+const TOOL_SHORTCUT = { v: 'select', p: 'pen', l: 'line', a: 'arrow', b: 'darrow', r: 'rect', u: 'roundrect', o: 'ellipse', d: 'diamond', g: 'triangle', m: 'polygon', s: 'star', t: 'text', n: 'node', i: 'eyedropper', k: 'painter', c: 'crop', z: 'zoom', h: 'pan', f: 'freehand', y: 'polyline', q: 'transparency', e: 'fill' };
 function typeKey(sh) { return sh ? 'draw.obj_' + sh.type : ''; }
 /** V4.4 F5: single source from TOOL_SHORTCUT + modifier keydown semantics. */
 function drawShortcutGroups() {
@@ -2128,6 +2162,8 @@ function updateStatus() {
   else sel.textContent = t('draw.status_sel_n', { n: selection.length });
   qs('#st-zoom').textContent = Math.round(zoom * 100) + '%';
   qs('#st-coord').textContent = `${Math.round(cursorPt.x)}, ${Math.round(cursorPt.y)}`;
+  const met = qs('#st-metrics');
+  if (met && cdrCtx) met.textContent = CdrMetrics.metricsInfo(cdrCtx);
 }
 function showSizeTip(e, text) {
   const tip = qs('#draw-size-tip');
@@ -2297,14 +2333,15 @@ function applyStyle(fn) {
   redraw();
 }
 function buildTools() {
-  const host = qs('#tool-group');
-  clear(host);
-  for (const name of TOOLS) {
-    host.appendChild(h('button', { class: `v41-tool-btn tool-btn ${name === tool ? 'is-on' : ''}`, type: 'button', dataset: { tool: name }, title: t(TOOL_KEYS[name]), onclick: () => setTool(name) }, TOOL_GLYPHS[name] || '•'));
-  }
+  CdrChrome.buildToolbox(cdrCtx);
 }
 function setTool(name) {
   if (penSession && name !== 'pen') finishPenPath(false);
+  if (CdrCopyProps.getCopyPropsMode()) {
+    CdrCopyProps.resetMode();
+    canvas.style.cursor = 'crosshair';
+  }
+  if (action && CdrTools.isSmallAction(action.type)) { action = null; marquee = null; }
   // V3.8 node tool requires a selected editable path.
   if (name === 'node') {
     const sh = primary();
@@ -2318,8 +2355,10 @@ function setTool(name) {
     nodeMode = null;
   }
   tool = name;
-  document.querySelectorAll('.tool-btn').forEach((b) => b.classList.toggle('is-on', b.dataset.tool === name));
-  canvas.style.cursor = name === 'select' ? 'default' : name === 'text' ? 'text' : name === 'node' ? 'pointer' : 'crosshair';
+  CdrChrome.syncToolbox(cdrCtx);
+  canvas.style.cursor = name === 'select' ? 'default' : name === 'text' ? 'text' : name === 'node' ? 'pointer'
+    : name === 'pan' ? 'grab' : 'crosshair';
+  CdrChrome.syncPropertyBarState(cdrCtx);
   updatePanels();
   updateStatus();
   redraw();
@@ -2784,6 +2823,15 @@ function nodeHitTest(p) {
   return null;
 }
 function startPointerAction(e, p) {
+  // V6.0 D7: Copy Properties From source pick (one undo step, never enters painter).
+  if (CdrCopyProps.getCopyPropsMode()) {
+    const src = topShapeAt(p);
+    if (src) CdrCopyProps.applyCopiedFields(cdrCtx, src);
+    else { CdrCopyProps.resetMode(); canvas.style.cursor = 'crosshair'; }
+    return;
+  }
+  // V6.0 D8: 7 new toolbox tools.
+  if (CdrTools.startSmallTool(cdrCtx, e, p)) return;
   // V4.1 R5: eyedropper samples canvas pixels; Shift+click sets outline color.
   if (tool === 'eyedropper') {
     pickColorAt(p, e.shiftKey);
@@ -2951,6 +2999,7 @@ function onPointerMove(e) {
   const p = toLogical(e);
   cursorPt = p;
   qs('#st-coord').textContent = `${Math.round(p.x)}, ${Math.round(p.y)}`;
+  if (CdrTools.moveSmallTool(cdrCtx, e, p)) return;
   if (!action) {
     if (tool === 'select' && !editingText) {
       const hd = findHandle(p);
@@ -3141,6 +3190,11 @@ function applyResize(p, e) {
 }
 function endPointer(e) {
   if (!action) { hideSizeTip(); return; }
+  if (CdrTools.isSmallAction(action.type)) {
+    CdrTools.endSmallTool(cdrCtx, e);
+    hideSizeTip();
+    return;
+  }
   const a = action; action = null;
   hideSizeTip();
   if (a.type === 'pen-handle') {
@@ -3219,8 +3273,15 @@ canvas.addEventListener('pointermove', onPointerMove);
 canvas.addEventListener('pointerup', endPointer);
 canvas.addEventListener('pointercancel', endPointer);
 canvas.addEventListener('pointerleave', () => { if (!action) hideSizeTip(); });
+canvas.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  if (tool === 'zoom') { setZoom(zoom / 1.25); return; }
+  if (tool === 'pan') return;
+});
 canvas.addEventListener('dblclick', (e) => {
   const p = toLogical(e);
+  // V6.0 D8: double-click finishes a polyline.
+  if (action && action.type === 'polyline') { CdrTools.finishPolyline(cdrCtx); return; }
   // V5.2 M1: double-click finishes the pen path as an open path.
   if (penSession) { finishPenPath(false); return; }
   if (removeGuideAt(p)) return;
@@ -3578,7 +3639,7 @@ function renderObjectManager() {
     shapes.map((s, i) => [i, s.type, s.layerId || 'l1', s.name || '', s.visible !== false, s.locked === true, s.text ? String(s.text).slice(0, 20) : '']),
     selection.map((s) => shapes.indexOf(s)),
   ]);
-  if (sig === objMgrSig) return;
+  if (sig !== objMgrSig) {
   objMgrSig = sig;
   clear(host);
   for (const l of objectManagerGroups()) {
@@ -3626,6 +3687,8 @@ function renderObjectManager() {
     }
   }
   if (!shapes.length) host.appendChild(h('div', { class: 'om-empty' }, '无对象'));
+  }
+  CdrObjMgr.applyOmFilter(cdrCtx);
 }
 
 function setParam(key, value) {
@@ -3714,7 +3777,8 @@ async function openProject() {
         id: p.id || 'p' + (pageSeq++), name: p.name || `页面 ${i + 1}`,
         width: Number(p.width) || Number(d.width) || DEFAULT_W,
         height: Number(p.height) || Number(d.height) || DEFAULT_H,
-        background: /^#[0-9a-f]{6}$/i.test(String(p.background || '')) ? p.background : (d.background || '#ffffff'),
+        background: p.background === 'none' ? 'none' : (/^#[0-9a-f]{6}$/i.test(String(p.background || '')) ? p.background : (d.background || '#ffffff')),
+        bgGrad: CdrPageBg.normalizeBgGrad(p.bgGrad) || undefined,
         shapes: Array.isArray(p.shapes) ? p.shapes : [],
         layers: Array.isArray(p.layers) && p.layers.length ? p.layers : defaultLayers(),
         activeLayer: p.activeLayer || 'l1', nextGroup: Number(p.nextGroup) || 1,
@@ -3727,7 +3791,7 @@ async function openProject() {
       const p = makePage('页面 1');
       Object.assign(p, {
         width: Number(d.width) || DEFAULT_W, height: Number(d.height) || DEFAULT_H,
-        background: /^#[0-9a-f]{6}$/i.test(String(d.background || '')) ? d.background : '#ffffff',
+        background: d.background === 'none' ? 'none' : (/^#[0-9a-f]{6}$/i.test(String(d.background || '')) ? d.background : '#ffffff'),
         shapes: Array.isArray(d.shapes) ? d.shapes : [],
         layers: Array.isArray(d.layers) && d.layers.length ? d.layers : defaultLayers(),
         activeLayer: d.activeLayer || 'l1', nextGroup: Number(d.nextGroup) || 1,
@@ -3868,7 +3932,10 @@ function buildSvg(grid, transparent, arg3 = null, arg4 = null) {
   const parts = [];
   const defs = [];
   const token = ++svgDefToken;
-  if (!transparent) parts.push(`<rect x="0" y="0" width="${W}" height="${H}" fill="${PAPER_BG}"/>`);
+  if (!transparent) {
+    if (sceneBgGrad) parts.push(CdrPageBg.svgPageBackground(sceneBgGrad, W, H, defs));
+    else if (PAPER_BG !== 'none') parts.push(`<rect x="0" y="0" width="${W}" height="${H}" fill="${PAPER_BG}"/>`);
+  }
   if (grid) {
     parts.push('<g stroke-width="1">');
     for (let x = 0; x <= W; x += GRID_MINOR) parts.push(`<line x1="${x}" y1="0" x2="${x}" y2="${H}" stroke="${x % GRID_MAJOR === 0 ? '#dbe3ee' : '#eef2f7'}"/>`);
@@ -3880,7 +3947,7 @@ function buildSvg(grid, transparent, arg3 = null, arg4 = null) {
     const out = [];
     const op = sh.opacity === undefined ? 1 : clamp(Number(sh.opacity), 0.05, 1);
     const sw = Math.max(0.5, Number(sh.width) || 1);
-    const st = sh.stroke || '#0f172a';
+    const st = sh.stroke === 'none' || sh.stroke === '' ? 'none' : (sh.stroke || '#0f172a');
     const patternActive = sh.fill === 'pattern' && canFillShape(sh) && !!sh.pattern;
     const fill = patternActive ? 'none' : (sh.fill && sh.fill !== 'none' ? sh.fill : 'none');
     const dash = svgDash(sh.dash);
@@ -3946,8 +4013,8 @@ function buildSvg(grid, transparent, arg3 = null, arg4 = null) {
           const size = 11 + sw * 2.2;
           const sk = effectiveArrowKind(sh, 'start'), ek = effectiveArrowKind(sh, 'end');
           const heads = [];
-          if (sk !== 'none') heads.push(svgArrowMarker(ep.start.x, ep.start.y, ep.start.fx, ep.start.fy, size, st, sk, opAttr));
-          if (ek !== 'none') heads.push(svgArrowMarker(ep.end.x, ep.end.y, ep.end.fx, ep.end.fy, size, st, ek, opAttr));
+          if (st !== 'none' && sk !== 'none') heads.push(svgArrowMarker(ep.start.x, ep.start.y, ep.start.fx, ep.start.fy, size, st, sk, opAttr));
+          if (st !== 'none' && ek !== 'none') heads.push(svgArrowMarker(ep.end.x, ep.end.y, ep.end.fx, ep.end.fy, size, st, ek, opAttr));
           if (heads.length) out.push(tf ? `<g${tf}>${heads.join('')}</g>` : heads.join(''));
         }
       }
@@ -3958,8 +4025,8 @@ function buildSvg(grid, transparent, arg3 = null, arg4 = null) {
       const heads = [];
       const size = 11 + sw * 2.2;
       const sk = effectiveArrowKind(sh, 'start'), ek = effectiveArrowKind(sh, 'end');
-      if (sk !== 'none') heads.push(svgArrowMarker(sh.x1, sh.y1, sh.x2, sh.y2, size, st, sk, opAttr));
-      if (ek !== 'none') heads.push(svgArrowMarker(sh.x2, sh.y2, sh.x1, sh.y1, size, st, ek, opAttr));
+      if (st !== 'none' && sk !== 'none') heads.push(svgArrowMarker(sh.x1, sh.y1, sh.x2, sh.y2, size, st, sk, opAttr));
+      if (st !== 'none' && ek !== 'none') heads.push(svgArrowMarker(sh.x2, sh.y2, sh.x1, sh.y1, size, st, ek, opAttr));
       const body = `<line x1="${f(sh.x1)}" y1="${f(sh.y1)}" x2="${f(sh.x2)}" y2="${f(sh.y2)}" stroke="${st}" stroke-width="${sw}"${dash}${opAttr}${sattr}/>`;
       if (tf) out.push(`<g${tf}>${body}${heads.join('')}</g>`);
       else { out.push(body); for (const hd of heads) out.push(hd); }
@@ -4225,6 +4292,16 @@ function setEffect(kind, patch = {}, skipSync = false) {
 
 /* ------------------------------------------------------------------ V4.1 CorelDRAW-style UI */
 function switchDocker(tab) {
+  const alias = CdrChrome.DOCKER_ALIASES[tab];
+  if (alias) {
+    activeDocker = tab;
+    document.querySelectorAll('.v41-docker-tab').forEach((b) => b.classList.toggle('is-on', b.dataset.dockerAlias === tab));
+    document.querySelectorAll('.v41-docker-page').forEach((p) => p.classList.toggle('is-on', p.dataset.dockerPage === alias.page));
+    const body = qs('#docker-body'), anchor = qs(alias.anchor);
+    if (body && anchor) body.scrollTop = Math.max(0, anchor.offsetTop - body.offsetTop);
+    if (anchor) { anchor.classList.add('is-flash'); setTimeout(() => anchor.classList.remove('is-flash'), 450); }
+    return;
+  }
   if (!DOCKER_TABS_ALL.includes(tab)) return;
   const f = floaterByTab(tab);
   if (f) {
@@ -4405,117 +4482,56 @@ function removeGuideAt(p) {
   return true;
 }
 function closeMenu() {
-  document.querySelectorAll('.v41-menu').forEach((m) => m.classList.remove('is-open'));
+  document.querySelectorAll('[data-menu]').forEach((m) => m.classList.remove('is-open'));
   document.querySelectorAll('.v41-menu-popover').forEach((p) => { p.hidden = true; });
 }
 function buildMenu() {
-  const specs = {
-    file: [
-      { key: 'draw.menu_open', run: () => openProject() },
-      { key: 'draw.menu_save', run: () => saveProject() },
-      { sep: true },
-      { label: '页面设置…', run: () => openPageSetup() },
-      { sep: true },
-      { key: 'draw.export_png', run: () => exportImage('png') },
-      { key: 'draw.export_svg', run: () => exportImage('svg') },
-      { key: 'draw.export_jpg', run: () => exportImage('jpg') },
-      { key: 'draw.export_pdf', run: () => exportImage('pdf') },
-    ],
-    edit: [
-      { key: 'draw.menu_undo', run: () => doUndo() },
-      { key: 'draw.menu_redo', run: () => doRedo() },
-      { sep: true },
-      { key: 'draw.menu_copy', run: () => copySelection(false) },
-      { key: 'draw.menu_cut', run: () => copySelection(true) },
-      { key: 'draw.menu_paste', run: () => pasteClip() },
-      { key: 'draw.menu_duplicate', run: () => duplicateSelection() },
-      { sep: true },
-      { key: 'draw.menu_delete', run: () => deleteSelection() },
-      { key: 'draw.menu_select_all', run: () => { selection = shapes.filter(isEditable); redraw(); updatePanels(); } },
-      { key: 'draw.menu_clear', run: () => clearAll() },
-    ],
-    view: [
-      { key: 'draw.menu_rulers', checked: () => showRulers, run: () => setShowRulers(!showRulers) },
-      // V5.3 M3: distinct guide visibility, independent of rulers.
-      { key: 'draw.menu_guides', checked: () => showGuides, run: () => toggleShowGuides(!showGuides) },
-      { key: 'draw.menu_clear_guides', run: () => clearUserGuides() },
-      { sep: true },
-      { key: 'draw.grid', checked: () => gridOn, run: () => { gridOn = !gridOn; qs('#grid-toggle').checked = gridOn; redraw(); } },
-      { key: 'draw.snap', checked: () => snapOn, run: () => { snapOn = !snapOn; qs('#snap-toggle').checked = snapOn; } },
-      { sep: true },
-      { key: 'draw.menu_zoom_in', run: () => setZoom(zoom * 1.25) },
-      { key: 'draw.menu_zoom_out', run: () => setZoom(zoom / 1.25) },
-      { key: 'draw.menu_zoom_fit', run: () => fitView() },
-    ],
-    object: [
-      { key: 'draw.menu_group', run: () => groupSelection() },
-      { key: 'draw.menu_ungroup', run: () => ungroupSelection() },
-      { sep: true },
-      { key: 'draw.menu_z_top', run: () => zOrder('top') },
-      { key: 'draw.menu_z_bottom', run: () => zOrder('bottom') },
-      { sep: true },
-      { label: '布尔并集', run: () => doBoolean('union') },
-      { label: '布尔求交', run: () => doBoolean('intersect') },
-      { label: '布尔相减', run: () => doBoolean('subtract') },
-      { label: '布尔修剪', run: () => doBoolean('trim') },
-      { sep: true },
-      { label: '水平镜像', run: () => mirrorSelection('h') },
-      { label: '垂直镜像', run: () => mirrorSelection('v') },
-      { label: '对齐与分布…', run: () => switchDocker('align') },
-      { sep: true },
-      { key: 'draw.menu_eyedropper', run: () => setTool('eyedropper') },
-      { key: 'draw.menu_painter', run: () => setTool('painter') },
-    ],
-    bitmap: [
-      { key: 'draw.menu_insert_image', run: () => insertImage() },
-      { key: 'draw.menu_eyedropper', run: () => setTool('eyedropper') },
-    ],
-    text: [
-      { key: 'draw.tool_text', run: () => setTool('text') },
-      { key: 'draw.font', run: () => switchDocker('properties') },
-      { sep: true },
-      { label: '文字沿路径…', run: () => switchDocker('object') },
-      { label: '插入文字沿路径', run: () => insertTextOnPath() },
-    ],
-    tools: [
-      { key: 'draw.menu_eyedropper', run: () => setTool('eyedropper') },
-      { key: 'draw.menu_painter', run: () => setTool('painter') },
-      { key: 'draw.node_title', run: () => switchDocker('object') },
-      { sep: true },
-      { label: '对齐与分布…', run: () => switchDocker('align') },
-      { label: '页面设置…', run: () => openPageSetup() },
-    ],
-    window: [
-      { label: '对象管理器', run: () => switchDocker('objectmgr') },
-      { label: '页面设置…', run: () => openPageSetup() },
-      { label: '对齐与分布', run: () => switchDocker('align') },
-      { sep: true },
-      { key: 'draw.docker_collapse', run: () => toggleDockerCollapse() },
-      { key: 'draw.layers', run: () => switchDocker('layers') },
-      { key: 'draw.history_title', run: () => switchDocker('history') },
-    ],
-    help: [
-      { key: 'draw.shortcuts_menu', run: () => openShortcutModal({ groups: drawShortcutGroups() }) },
-      { key: 'draw.menu_about', run: () => flash(t('draw.menu_about') + ' · ' + t('draw.subtitle')) },
-    ],
+  const specs = CdrChrome.menuSpecs(cdrCtx);
+  const keyHints = {
+    'draw.menu_undo': 'Ctrl+Z', 'draw.menu_redo': 'Ctrl+Y', 'draw.menu_copy': 'Ctrl+C',
+    'draw.menu_cut': 'Ctrl+X', 'draw.menu_paste': 'Ctrl+V', 'draw.menu_duplicate': 'Ctrl+D',
+    'draw.menu_delete': 'Del', 'draw.menu_select_all': 'Ctrl+A', 'draw.menu_save': 'Ctrl+S',
+    'draw.menu_open': 'Ctrl+O', 'draw.menu_zoom_in': '+', 'draw.menu_zoom_out': '−',
+    'draw.shortcuts_menu': '?',
   };
-  document.querySelectorAll('.v41-menu').forEach((menu) => {
+  document.querySelectorAll('#draw-menubar [data-menu]').forEach((menu) => {
     const pop = menu.querySelector('.v41-menu-popover');
     if (!pop) return;
     clear(pop);
     for (const it of specs[menu.dataset.menu] || []) {
-      if (it.sep) { pop.appendChild(h('div', { class: 'v41-mi--sep' })); continue; }
-      const suffix = it.checked ? (it.checked() ? ' ✓' : '') : '';
+      if (it.sep) {
+        pop.appendChild(h('div', { class: 'v41-mi--sep' }));
+        if (it.fileActions) {
+          const holder = qs('#cdr-file-actions');
+          if (holder) { holder.hidden = false; pop.appendChild(holder); }
+        }
+        continue;
+      }
+      const label = (it.label || t(it.key)) + (it.checked && it.checked() ? ' ✓' : '');
+      const hintKey = it.key && keyHints[it.key];
       pop.appendChild(h('button', { class: 'v41-mi', type: 'button', onclick: () => { closeMenu(); it.run(); } },
-        (it.label || t(it.key)) + suffix));
+        h('span', {}, label), hintKey ? h('span', { class: 'v41-mi__key' }, hintKey) : null));
+    }
+    const holder = qs('#cdr-file-actions');
+    if (menu.dataset.menu === 'file' && holder && !holder.parentNode) {
+      holder.hidden = false;
+      pop.appendChild(holder);
     }
   });
 }
 function updateColorChips() {
-  const fg = style.stroke || '#0f172a';
+  const fg = style.stroke && style.stroke !== 'none' ? style.stroke : '#0f172a';
   const bg = style.fill && style.fill !== 'none' ? style.fill : '#bfdbfe';
   for (const sel of ['#v41-fg-chip', '#v41-pal-fg-chip']) { const el = qs(sel); if (el) el.style.background = fg; }
   for (const sel of ['#v41-bg-chip', '#v41-pal-bg-chip']) { const el = qs(sel); if (el) el.style.background = bg; }
+  const fc = qs('#st-fill-chip'), sc = qs('#st-stroke-chip');
+  if (fc) { fc.style.background = style.fill === 'none' ? '#ffffff' : (style.fill || '#bfdbfe'); fc.title = `Fill: ${style.fill}`; }
+  if (sc) {
+    const none = !style.stroke || style.stroke === 'none';
+    sc.style.background = none ? '#ffffff' : style.stroke;
+    sc.style.borderColor = none ? 'var(--cdr-danger)' : 'var(--cdr-swatch-border)';
+    sc.title = `Outline: ${style.stroke}`;
+  }
 }
 function syncPropertyBar() {
   const items = editableSelection();
@@ -4540,6 +4556,7 @@ function syncPropertyBar() {
   if (!extra && bar) { extra = h('span', { class: 'v44-context-extra' }); bar.appendChild(extra); }
   const ctx = propertyContextKey();
   if (extra) { extra.textContent = ctx.labelKey ? t(ctx.labelKey) : ''; extra.hidden = !ctx.labelKey; }
+  if (cdrCtx) CdrChrome.syncPropertyBarState(cdrCtx);
 }
 function propertyContextKey() {
   const sh = editableSelection().length === 1 ? editableSelection()[0] : null;
@@ -4551,22 +4568,7 @@ function propertyContextKey() {
   return { tool, objectType: null, labelKey: 'draw.property_ctx_other' };
 }
 function applyPaletteColor(hex, kind = 'fill') {
-  const before = snapshot();
-  if (kind === 'stroke') {
-    style.stroke = hex;
-    applyStyle((s) => { s.stroke = hex; });
-  } else {
-    style.fill = hex; style.fillOn = true;
-    const fc = qs('#fill-color'), fn = qs('#fill-none');
-    if (fc) fc.value = hex;
-    if (fn) fn.checked = false;
-    applyStyle((s) => {
-      if (canFillShape(s)) s.fill = hex;
-      else s.stroke = hex;
-    });
-  }
-  commitHistory(before);
-  redraw(); updatePanels(); updateColorChips();
+  return CdrPalette.applyPaletteColorV2(cdrCtx, hex, kind);
 }
 /** V5.4 M2: `#rrggbb` validator/normalizer for custom palette entries. */
 function normHex(v) {
@@ -4877,10 +4879,11 @@ function renderPageBar() {
   if (total) total.textContent = `${activePage + 1} / ${pages.length}`;
   if (name) name.textContent = pages[activePage] ? pages[activePage].name : '';
   const dis = (sel, d) => { const el = qs(sel); if (el) el.disabled = d; };
-  dis('#v50-page-first', activePage === 0);
-  dis('#v50-page-prev', activePage === 0);
-  dis('#v50-page-next', activePage >= pages.length - 1);
-  dis('#v50-page-last', activePage >= pages.length - 1);
+  dis('#v50-page-first', activePage === 0 || pages.length <= 1);
+  dis('#v50-page-prev', activePage === 0 || pages.length <= 1);
+  dis('#v50-page-num', pages.length <= 1);
+  dis('#v50-page-next', activePage >= pages.length - 1 || pages.length <= 1);
+  dis('#v50-page-last', activePage >= pages.length - 1 || pages.length <= 1);
   dis('#v50-page-del', pages.length <= 1);
   dis('#v50-page-up', activePage === 0);
   dis('#v50-page-down', activePage >= pages.length - 1);
@@ -4893,16 +4896,17 @@ function renderPageThumbCanvas(page) {
   cv.width = Math.max(1, Math.round(sz.width));
   cv.height = Math.max(1, Math.round(sz.height));
   const x = cv.getContext('2d');
-  const saved = { W, H, PAPER_BG, shapes, layers, activeLayer };
+  const saved = { W, H, PAPER_BG, shapes, layers, activeLayer, sceneBgGrad };
   try {
     W = sz.width; H = sz.height; PAPER_BG = sz.background;
+    sceneBgGrad = CdrPageBg.normalizeBgGrad(page.bgGrad);
     shapes = Array.isArray(page.shapes) ? page.shapes : [];
     layers = Array.isArray(page.layers) && page.layers.length ? page.layers : defaultLayers();
     activeLayer = page.activeLayer || layers[0].id;
     x.setTransform(1, 0, 0, 1, 0, 0);
     drawScene(x, { grid: false, transparent: false, selection: [], showHandles: false, forExport: true });
   } finally {
-    ({ W, H, PAPER_BG, shapes, layers, activeLayer } = saved);
+    ({ W, H, PAPER_BG, shapes, layers, activeLayer, sceneBgGrad } = saved);
   }
   return cv;
 }
@@ -4914,7 +4918,7 @@ function renderPageThumbs() {
     try {
       const sz = pageSizeOf(p);
       const x = cv.getContext('2d');
-      x.fillStyle = sz.background; x.fillRect(0, 0, 160, 100);
+      if (sz.background !== 'none') { x.fillStyle = sz.background; x.fillRect(0, 0, 160, 100); }
       x.drawImage(renderPageThumbCanvas(p), 0, 0, 160, 100);
     } catch { /* ignore thumbnail failures */ }
     host.appendChild(h('button', { class: `v50-page-thumb ${i === activePage ? 'is-on' : ''}`, type: 'button',
@@ -5007,6 +5011,7 @@ function syncPageSetupInputs() {
   }
   const orient = qs('#v52-ps-orient');
   if (orient) orient.value = W >= H ? 'landscape' : 'portrait';
+  if (cdrCtx) CdrPageBg.syncPageSetupInputsV2(cdrCtx);
 }
 function openPageSetup() {
   const dlg = qs('#v52-pagesetup');
@@ -5036,17 +5041,28 @@ function applyPageSetup(patch = {}) {
     if (patch.width !== undefined && Number.isFinite(Number(patch.width))) W = clamp(Math.round(fromUnit(patch.width)), 100, 10000);
     if (patch.height !== undefined && Number.isFinite(Number(patch.height))) H = clamp(Math.round(fromUnit(patch.height)), 100, 10000);
   }
-  if (patch.background && /^#[0-9a-f]{6}$/i.test(patch.background)) PAPER_BG = patch.background;
+  if (patch.background === 'none') PAPER_BG = 'none';
+  else if (patch.background && /^#[0-9a-f]{6}$/i.test(patch.background)) PAPER_BG = patch.background;
   if (patch.grid !== undefined) {
     gridOn = !!patch.grid;
     const gt = qs('#grid-toggle'); if (gt) gt.checked = gridOn;
   }
+  if (patch.showPageFx !== undefined) showPageFx = !!patch.showPageFx;
   syncPageFromState();
+  if (patch.bgGrad !== undefined) {
+    const g = CdrPageBg.normalizeBgGrad(patch.bgGrad);
+    if (g) pages[activePage].bgGrad = g;
+    else delete pages[activePage].bgGrad;
+  }
+  if (PAPER_BG === 'none') {
+    const tr = qs('#export-transparent'); if (tr) tr.checked = true;
+  }
   syncPageGeometry();
   fitView(); paintRulers(); renderPageThumbs();
   commitHistory(before);
   redraw(); updatePanels(); syncPageSetupInputs();
-  return { width: W, height: H, background: PAPER_BG, unit: doc.unit };
+  return { width: W, height: H, background: PAPER_BG, unit: doc.unit,
+    bgGrad: CdrPageBg.normalizeBgGrad(pages[activePage] && pages[activePage].bgGrad), showPageFx };
 }
 
 /* ------------------------------------------------------------------ bind UI */
@@ -5302,42 +5318,27 @@ function bindInputs() {
   const fitLine = qs('#chart-fit-line');
   if (fitLine) fitLine.addEventListener('change', () => toggleChartFitLine(fitLine.checked));
 
-  // V4.1 CorelDRAW-style menu bar, dockers, palette, rulers & property bar
-  document.querySelectorAll('.v41-menu').forEach((menu) => {
+  // V6.0 CorelDRAW-style menu bar (12 [data-menu]), dockers, rulers & property bar
+  document.querySelectorAll('#draw-menubar [data-menu]').forEach((menu) => {
     const btn = menu.querySelector('.v41-menu-btn');
     const pop = menu.querySelector('.v41-menu-popover');
     if (!btn || !pop) return;
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
+      if (menu.getAttribute('aria-disabled') === 'true') return;
       const wasOpen = menu.classList.contains('is-open');
       closeMenu();
       if (!wasOpen) { buildMenu(); menu.classList.add('is-open'); pop.hidden = false; }
     });
   });
   document.addEventListener('click', (e) => {
-    if (!e.target.closest || !e.target.closest('.v41-menu')) closeMenu();
+    if (!e.target.closest || !e.target.closest('[data-menu]')) closeMenu();
   });
   document.querySelectorAll('.v41-docker-tab').forEach((tab) => {
-    tab.addEventListener('click', () => switchDocker(tab.dataset.dockerTab));
+    tab.addEventListener('click', () => switchDocker(tab.dataset.dockerTab || tab.dataset.dockerAlias));
   });
   const collapseBtn = qs('#btn-docker-collapse');
   if (collapseBtn) collapseBtn.addEventListener('click', () => toggleDockerCollapse());
-  const noFill = qs('#v41-no-fill'), noStroke = qs('#v41-no-stroke');
-  if (noFill) noFill.addEventListener('click', () => {
-    const before = snapshot();
-    style.fillOn = false; style.fill = '#bfdbfe';
-    const fc = qs('#fill-color'), fn = qs('#fill-none');
-    if (fc) fc.value = style.fill;
-    if (fn) fn.checked = true;
-    applyStyle((s) => { if (canFillShape(s)) s.fill = 'none'; });
-    commitHistory(before); redraw(); updatePanels(); updateColorChips();
-  });
-  if (noStroke) noStroke.addEventListener('click', () => {
-    const before = snapshot();
-    style.stroke = 'none';
-    applyStyle((s) => { s.stroke = 'none'; });
-    commitHistory(before); redraw(); updatePanels(); updateColorChips();
-  });
   const propRulers = qs('#v41-prop-rulers');
   if (propRulers) propRulers.addEventListener('click', () => setShowRulers(!showRulers));
   const propClearGuides = qs('#v41-prop-clear-guides');
@@ -5490,7 +5491,7 @@ function bindInputs() {
   document.querySelectorAll('.v41-docker-tab').forEach((tab) => {
     tab.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
-      tabDrag = { tab: tab.dataset.dockerTab, sx: e.clientX, sy: e.clientY, detached: false };
+      tabDrag = { tab: tab.dataset.dockerTab || tab.dataset.dockerAlias, sx: e.clientX, sy: e.clientY, detached: false };
     });
   });
   window.addEventListener('pointermove', (e) => {
@@ -5598,6 +5599,7 @@ function bindInputs() {
       height: psH ? Number(psH.value) : undefined,
       background: qs('#v52-ps-bg') ? qs('#v52-ps-bg').value : undefined,
       grid: qs('#v52-ps-grid') ? qs('#v52-ps-grid').checked : undefined,
+      ...CdrPageBg.readPageSetupV2(cdrCtx),
     });
     closePageSetup();
     flash('页面设置已应用');
@@ -5752,6 +5754,11 @@ window.addEventListener('keydown', (e) => {
   if (mod && k === 's') { e.preventDefault(); saveProject(); return; }
   if (mod && k === 'o') { e.preventDefault(); openProject(); return; }
   if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteSelection(); return; }
+  if (e.key === 'Enter' && action && action.type === 'polyline') {
+    e.preventDefault();
+    CdrTools.finishPolyline(cdrCtx);
+    return;
+  }
   if (e.key === 'Enter' && penSession) {
     e.preventDefault();
     closePenPath();
@@ -5759,6 +5766,8 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.key === 'Escape') {
     closeMenu();
+    if (CdrCopyProps.getCopyPropsMode()) { CdrCopyProps.cancelCopyProps(cdrCtx); return; }
+    if (action && action.type === 'polyline') { CdrTools.finishPolyline(cdrCtx); return; }
     if (editingText) { commitTextEdit(true); return; }
     if (penSession) { if (action) { action = null; hideSizeTip(); } finishPenPath(false); return; }
     if (action) { endPointer(e); return; }
@@ -5779,7 +5788,57 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('resize', () => { computeBaseScale(); applyScale(); });
 
-/* ------------------------------------------------------------------ boot */
+/* ------------------------------------------------------------------ V6.0 B-line ctx & boot */
+cdrCtx = {
+  qs, h, clear, t, flash, clamp, dist,
+  canvasRef: canvas, stageRef: stage, paperRef: paper,
+  get shapesRef() { return shapes; },
+  set shapesRef(v) { shapes = v; },
+  styleRef: style,
+  get selection() { return selection; },
+  set selection(v) { selection = Array.isArray(v) ? v.slice() : []; },
+  get tool() { return tool; },
+  get zoom() { return zoom; },
+  get actionRef() { return action; },
+  setAction(v) { action = v; },
+  get marqueeRef() { return marquee; },
+  setMarquee(v) { marquee = v; },
+  get viewScaleRef() { return viewScale; },
+  get activeLayerRef() { return activeLayer; },
+  get paperBgRef() { return PAPER_BG; },
+  get showPageFxRef() { return showPageFx; },
+  set showPageFxRef(v) { showPageFx = !!v; },
+  get dimensions() { return { W, H, scale: viewScale, zoom, unit: doc.unit, background: PAPER_BG }; },
+  get showRulers() { return showRulers; },
+  get showGuides() { return showGuides; },
+  get gridOn() { return gridOn; },
+  get snapEnabled() { return snapOn; },
+  currentPageRef: () => pages[activePage],
+  snapshot, commitHistory, redraw, updatePanels, updateStatus, updateColorChips,
+  setTool, switchDocker, toggleDockerCollapse, openPageSetup, closePageSetup, applyPageSetup,
+  fitView, setZoom, zoomAt, toggleShowGuides, setShowRulers, clearUserGuides, openSnapSettings,
+  alignSelection, distributeSelection, alignToPage, groupSelection, ungroupSelection,
+  doUndo, doRedo, deleteSelection, clearAll, copySelection, pasteClip, duplicateSelection,
+  zOrder, insertImage, insertTextOnPath, doBoolean, mirrorSelection, stepRepeat,
+  saveProject, openProject, exportImage, openShortcutModal, drawShortcutGroups,
+  beginStyleEdit, endStyleEdit, applyStyle, canFillShape, boxOf, unionBox, rectsOverlap,
+  scaleShapeToBox, geomOf, setGeom, normalizeShape, syncPoints,
+  topShapeAt, visibleShapes, editableSelection, isEditable, primary,
+  textTypography: (sh) => sh ? { ...textTypographyOf(sh), font: sh.font || style.font, size: sh.size || style.fontSize, bold: !!sh.bold, italic: !!sh.italic } : null,
+  strokeCapOf, strokeJoinOf, strokeMiterOf, effectiveArrowKind,
+  styleSnapshot, applyPaletteColor, fmtUnit, typeKey,
+  toolKeys: TOOL_KEYS, glyph: (name) => TOOL_GLYPHS[name] || '•',
+  openOutlinePen: () => CdrOutlinePen.openOutlinePen(cdrCtx),
+  openCopyProps: () => CdrCopyProps.openCopyProps(cdrCtx),
+  toggleGrid: () => { gridOn = !gridOn; qs('#grid-toggle').checked = gridOn; redraw(); },
+  toggleSnap: () => { snapOn = !snapOn; qs('#snap-toggle').checked = snapOn; },
+};
+
+CdrChrome.mount(cdrCtx);
+CdrPalette.bindPaletteEvents(cdrCtx);
+CdrXform.mount(cdrCtx);
+CdrObjMgr.mount(cdrCtx);
+CdrPageBg.mount(cdrCtx);
 buildTools();
 buildFonts();
 buildSwatches();
@@ -5938,11 +5997,21 @@ window.__draw = {
   beginPenPath, addPenAnchor, closePenPath, finishPenPath, penCloseTolerance,
   canFillShape, hitShape, pointInPolygon,
   objectManagerRows, renderObjectManager, toggleObjectVisible, toggleObjectLocked, renameObject, moveObjectZ,
-  get objectManager() { return { rows: objectManagerRows(), renaming: !!renamingShape, tab: 'objectmgr' }; },
+  get objectManager() {
+    const rows = objectManagerRows();
+    return { rows, renaming: !!renamingShape, tab: 'objectmgr',
+      query: CdrObjMgr.getOmQuery(), typeFilter: CdrObjMgr.getOmTypeFilter(),
+      matches: rows.filter(CdrObjMgr.matchesOm) };
+  },
+  setOmQuery: (v) => { CdrObjMgr.setOmQuery(v); renderObjectManager(); },
+  setOmTypeFilter: (v) => { CdrObjMgr.setOmTypeFilter(v); renderObjectManager(); },
+  centerViewOnShape: (sh) => CdrObjMgr.centerViewOnShape(cdrCtx, sh),
   get pageSetup() {
     const sz = pageSizeOf(pages[activePage]);
     return { width: W, height: H, background: PAPER_BG, unit: doc.unit,
-      grid: gridOn, presetW: sz.width, presetH: sz.height };
+      grid: gridOn, presetW: sz.width, presetH: sz.height,
+      bgGrad: CdrPageBg.normalizeBgGrad(pages[activePage] && pages[activePage].bgGrad),
+      showPageFx };
   },
   setPageSetup: applyPageSetup, openPageSetup, closePageSetup,
   syncPageGeometry, syncPageSetupInputs, pageSizeOf, fmtUnit, UNIT_TO_PX, PAGE_PRESETS,
@@ -5973,4 +6042,18 @@ window.__draw = {
   // V5.4 M3 snap settings hooks
   get snapCfg() { return { ...snapCfg }; },
   setSnapCfg, normalizeSnapCfg, snapCfgJson, syncSnapUi, openSnapSettings, snapGridSize,
+  // V6.0 B-line debug hooks (additive only)
+  menuKeys: CdrChrome.MENU_KEYS.slice(),
+  toolSlots: CdrChrome.TOOL_SLOTS.length,
+  get style() { return { fill: style.fill, stroke: style.stroke, fillOn: style.fillOn, opacity: style.opacity }; },
+  get showPageFx() { return showPageFx; },
+  setShowPageFx: (v) => { showPageFx = !!v; CdrPageBg.paintPaper(cdrCtx); return showPageFx; },
+  openOutlinePen: () => CdrOutlinePen.openOutlinePen(cdrCtx),
+  metricsInfo: () => CdrMetrics.metricsInfo(cdrCtx),
+  get copyPropsMode() { return CdrCopyProps.getCopyPropsMode(); },
+  openCopyProps: () => CdrCopyProps.openCopyProps(cdrCtx),
+  cancelCopyProps: () => CdrCopyProps.cancelCopyProps(cdrCtx),
+  cropTo: (rect) => CdrTools.cropTo(cdrCtx, rect),
+  applyPercentTransform: (copy = false) => CdrXform.applyPercentTransform(cdrCtx, copy),
+  normalizeBgGrad: CdrPageBg.normalizeBgGrad,
 };

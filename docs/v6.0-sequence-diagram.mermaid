@@ -1,0 +1,103 @@
+sequenceDiagram
+    autonumber
+    actor QA as CDP / 用户
+    participant Main as ui/index.html
+    participant XL as editor.js / raw_editor.js
+    participant Ribbon as xl/ribbon.js + chrome.js
+    participant Actions as xl/actions.js
+    participant Cmd as src/cmd.rs
+    participant Sheet as src/sheet.rs
+
+    %% ===== 流程 1：Excel 抽屉打开（7 分区）=====
+    rect rgb(240,248,242)
+    Note over QA,Sheet: 流程 1 — Excel 抽屉初始化（U119–U124）
+    QA->>Main: import('./js/editor/editor.js').openEditor()
+    Main->>XL: openEditor()
+    XL->>Cmd: invoke('editor_open')
+    Cmd->>Sheet: meta() / page()
+    Sheet-->>Cmd: EditorMeta(protected, sparklines, workbook.colors)
+    Cmd-->>XL: meta
+    XL->>Ribbon: buildRibbon({mode,controls,handlers})
+    Ribbon->>Ribbon: buildTitleBar + buildTabRow(10) + buildGroups(home 7) + buildBackstage + buildHelp
+    Ribbon-->>XL: .v41-ribbon-wrap
+    XL->>Ribbon: buildEditBar + buildStatusBar(min=10,max=400) + buildSheetTabBar
+    XL->>XL: drawer = .editor-drawer.editor-drawer--xl（7 分区按序）
+    XL->>XL: setEditorZoom(1) → gridEl.style.zoom='1'
+    XL->>Cmd: invoke('editor_page')
+    XL->>XL: rebuildRowOffsets(wrap + hidden) → paintHead/paintWindow/paintSelection
+    XL-->>QA: window.__editor（ribbonTabs=7 / ribbonTabAll=10 / hidden / showFormulas / autoSave）
+    end
+
+    %% ===== 流程 2：Excel 功能区动作分发（含保护守卫）=====
+    rect rgb(240,248,242)
+    Note over QA,Sheet: 流程 2 — 动作分发与受保护守卫（U131/U162/U192）
+    QA->>XL: click [data-act="remove_duplicates" | editor_set_range | ...]
+    XL->>Actions: handlers[act](el)
+    Actions->>Actions: disabledRegistry(ctx) → 受保护态置灰清单
+    Actions->>Cmd: invoke(cmd, args)
+    Cmd->>Cmd: ensure_editable(&g)?
+    alt protected == true 且为变更命令
+        Cmd-->>XL: Err(AppError::validation("工作表受保护"))
+        XL->>XL: toast(错误) + syncDisabled()
+    else 允许
+        Cmd->>Sheet: remove_duplicates() / set() / style_range() / spark_add()
+        Note over Sheet: 统一 remap_after_dim_change(axis,at,delta)<br/>同步 merges/comments/links/cf/validations/charts/sparklines
+        Sheet-->>Cmd: EditorPatch(+duplicates_removed / protected / sparklines)
+        Cmd-->>XL: EditorPatch
+        XL->>XL: applyPatchResult → reload/paintWindow/toast
+    end
+    end
+
+    %% ===== 流程 3：CorelDRAW 窗口初始化 =====
+    participant Draw as ui/draw.html + draw.js
+    participant CdrChrome as cdr/chrome.js
+    rect rgb(242,242,250)
+    Note over QA,CdrChrome: 流程 3 — CorelDRAW 初始化（U137–U150）
+    QA->>Draw: openDrawWindow() → draw.html (body.draw-body.cdr)
+    Draw->>CdrChrome: mount(ctx)
+    CdrChrome->>CdrChrome: 标题栏30 + 12菜单(9 .v41-menu + 3 .cdr-menu) + 属性栏4态
+    CdrChrome->>CdrChrome: 16 槽 / 23 .tool-btn[data-tool] + 飞出
+    CdrChrome->>CdrChrome: 13 泊坞页签(12 PRD 名 + objectmgr) + 竖排 #draw-palette
+    CdrChrome-->>Draw: mounted
+    Draw->>Draw: buildMenu/buildPalette/buildTools/renderPageBar/updatePanels/updateStatus
+    Draw-->>QA: window.__draw（dockerTabCount=10 / dockerTabs=10 / menuKeys=12）
+    end
+
+    %% ===== 流程 4：工具切换与属性栏三态 / 别名路由 =====
+    rect rgb(242,242,250)
+    Note over QA,CdrChrome: 流程 4 — setTool 三态 + 泊坞别名（U139/U142/U144）
+    QA->>Draw: setTool('rect') / click .cdr-alias[data-docker-alias=transform]
+    Draw->>Draw: 收尾 penSession/nodeMode/新工具 action；tool=name
+    Draw->>Draw: state = text | pick | single | multi → 切换 .cdr-props[data-state]
+    Draw->>Draw: syncPropertyBar()（保留 #draw-prop-* 与 .v44-context-extra）
+    Draw->>Draw: updateStatus() → #st-metrics = metricsInfo()
+    alt 别名 transform / textprops
+        Draw->>Draw: switchDocker(alias) → properties 页 + 滚动/高亮 #v53-xform-section | #grp-font
+    end
+    Draw-->>QA: __draw.tool / propertyContext / activeDocker
+    end
+
+    %% ===== 流程 5：D 能力交互（调色板 / 轮廓笔 / 变换再制 / 复制属性 / 新工具）=====
+    participant CdrCaps as cdr/palette,outline_pen,xform,copy_props,tools_small
+    rect rgb(242,242,250)
+    Note over QA,CdrCaps: 流程 5 — D1–D8 提交路径（U171–U186）
+    QA->>Draw: 左键/右键色块 或 轮廓笔/应用到再制/复制属性/新工具拖拽
+    Draw->>CdrCaps: applyPaletteColor / openOutlinePen / applyScaleToCopies / applyCopiedFields / cropTo…
+    CdrCaps->>Draw: before = snapshot()
+    CdrCaps->>Draw: applyStyle(fn) / shapes 变更
+    CdrCaps->>Draw: commitHistory(before)
+    Draw->>Draw: redraw() + updatePanels() + updateColorChips()
+    Draw-->>QA: 状态栏 / SVG / Canvas / __draw 同步
+    end
+
+    %% ===== 流程 6：页面渐变与导出边界 =====
+    participant PageBg as cdr/page_bg.js
+    rect rgb(242,242,250)
+    Note over QA,PageBg: 流程 6 — D5 渐变与导出边界（U179/U180）
+    QA->>Draw: #v52-pagesetup → 背景类型=线性渐变 → 应用
+    Draw->>PageBg: applyBgGrad(pages[activePage],{from,to,angle})
+    PageBg-->>Draw: page.bgGrad
+    Draw->>Draw: drawScene(canvas) + buildSvg() → <linearGradient> + 全页 <rect>
+    Draw->>Draw: projectJson() → .sdraw version:3, pages[i].bgGrad 可选
+    Note over Draw: 页面边框/投影仅 #draw-paper CSS；export-transparent 优先于渐变
+    end

@@ -68,6 +68,10 @@ pub struct Snapshot {
     /// V5.3 M5: explicit column widths / row heights for undo/redo.
     pub col_widths: HashMap<usize, f64>,
     pub row_heights: HashMap<usize, f64>,
+    /// V6.0 E6 / E7: protection state, sparklines and chart anchors restored on undo/redo.
+    pub protected: bool,
+    pub sparklines: Vec<SheetSpark>,
+    pub charts: Vec<SheetChart>,
 }
 
 #[derive(Debug, Clone)]
@@ -106,6 +110,10 @@ pub struct SheetModel {
     pub pivot: Option<Value>,
     /// V5.4 M6: floating in-sheet chart objects.
     pub charts: Vec<SheetChart>,
+    /// V6.0 E6: sheet protection state (protected sheets are read-only).
+    pub protected: bool,
+    /// V6.0 E7: inline in-cell sparklines (≤ 200 per sheet).
+    pub sparklines: Vec<SheetSpark>,
 }
 
 const MAX_UNDO: usize = 200;
@@ -135,6 +143,35 @@ fn remap_keys<T>(m: &mut HashMap<(usize, usize), T>, axis: usize, at: usize, del
         };
         let (nr, nc) = if axis == 0 { (new_pos, c) } else { (r, new_pos) };
         m.insert((nr, nc), v);
+    }
+}
+
+/// V6.0 D-14: map one 0-based coordinate after insertion (`delta > 0`) or deletion
+/// (`delta < 0`) at `at`. `None` means the coordinate was deleted.
+fn remap_pos(pos: usize, at: usize, delta: isize) -> Option<usize> {
+    if delta >= 0 {
+        Some(if pos >= at { pos + delta as usize } else { pos })
+    } else {
+        let n = (-delta) as usize;
+        if pos < at { Some(pos) }
+        else if pos < at + n { None }
+        else { Some(pos - n) }
+    }
+}
+
+/// V6.0 D-14: map a 0-based inclusive span after insertion/deletion on one axis.
+/// `None` means the entire span was deleted; an insertion inside the span expands it.
+fn remap_range_span(start: usize, end: usize, at: usize, delta: isize) -> Option<(usize, usize)> {
+    if delta >= 0 {
+        let d = delta as usize;
+        if start >= at { Some((start + d, end + d)) }
+        else if end >= at { Some((start, end + d)) }
+        else { Some((start, end)) }
+    } else {
+        let mut kept = (start..=end).filter_map(|p| remap_pos(p, at, delta));
+        let first = kept.next()?;
+        let last = kept.last().unwrap_or(first);
+        Some((first, last))
     }
 }
 
@@ -370,6 +407,8 @@ impl SheetModel {
             row_heights: HashMap::new(),
             pivot: None,
             charts: Vec::new(),
+            protected: false,
+            sparklines: Vec::new(),
         }
     }
 
@@ -407,6 +446,8 @@ impl SheetModel {
             row_heights: HashMap::new(),
             pivot: None,
             charts: Vec::new(),
+            protected: false,
+            sparklines: Vec::new(),
         };
         for (r, row) in rows.iter().enumerate() {
             for c in 0..n_cols {
@@ -503,6 +544,9 @@ impl SheetModel {
             links: self.links.clone(),
             col_widths: self.col_widths.clone(),
             row_heights: self.row_heights.clone(),
+            protected: self.protected,
+            sparklines: self.sparklines.clone(),
+            charts: self.charts.clone(),
         }
     }
 
@@ -522,6 +566,9 @@ impl SheetModel {
         self.links = s.links.clone();
         self.col_widths = s.col_widths.clone();
         self.row_heights = s.row_heights.clone();
+        self.protected = s.protected;
+        self.sparklines = s.sparklines.clone();
+        self.charts = s.charts.clone();
     }
 
     pub fn meta(&self, col_w: Vec<f64>, row_h: f64) -> EditorMeta {
@@ -556,6 +603,8 @@ impl SheetModel {
             row_heights: self.row_heights.clone(),
             pivot: self.pivot.clone(),
             charts: self.charts.clone(),
+            protected: self.protected,
+            sparklines: self.sparklines.clone(),
         }
     }
 
@@ -596,6 +645,8 @@ impl SheetModel {
             row_heights: self.row_heights.clone(),
             pivot: self.pivot.clone(),
             charts: self.charts.clone(),
+            protected: self.protected,
+            sparklines: self.sparklines.clone(),
         }
     }
 
@@ -642,6 +693,7 @@ impl SheetModel {
             cf_removed: 0,
             validations: self.validations.clone(),
             validations_removed: 0,
+            duplicates_removed: 0,
             sheet: None,
             comments: map_keys(&self.comments),
             links: map_keys(&self.links),
@@ -649,6 +701,8 @@ impl SheetModel {
             col_widths: self.col_widths.clone(),
             row_heights: self.row_heights.clone(),
             charts: self.charts.clone(),
+            protected: self.protected,
+            sparklines: self.sparklines.clone(),
         }
     }
 
@@ -668,6 +722,7 @@ impl SheetModel {
             cf_removed: 0,
             validations: self.validations.clone(),
             validations_removed: 0,
+            duplicates_removed: 0,
             sheet: None,
             comments: map_keys(&self.comments),
             links: map_keys(&self.links),
@@ -675,6 +730,8 @@ impl SheetModel {
             col_widths: self.col_widths.clone(),
             row_heights: self.row_heights.clone(),
             charts: self.charts.clone(),
+            protected: self.protected,
+            sparklines: self.sparklines.clone(),
         }
     }
 
@@ -983,6 +1040,22 @@ impl SheetModel {
                 if let Some(v) = patch.get("color").and_then(|x| x.as_str()) { st.color = v.to_string(); any = true; }
                 if let Some(v) = patch.get("bg").and_then(|x| x.as_str()) { st.bg = v.to_string(); any = true; }
                 if let Some(v) = patch.get("numfmt").and_then(|x| x.as_str()) { st.numfmt = v.to_string(); any = true; }
+                // V6.0 E8/E9: typography / layout extras — invalid values clamp or fall back silently.
+                if let Some(v) = patch.get("wrap").and_then(|x| x.as_bool()) { st.wrap = v; any = true; }
+                if let Some(v) = patch.get("underline").and_then(|x| x.as_bool()) { st.underline = v; any = true; }
+                if let Some(v) = patch.get("indent").and_then(|x| x.as_u64()) { st.indent = v.min(5) as u8; any = true; }
+                if let Some(v) = patch.get("valign").and_then(|x| x.as_str()) {
+                    st.valign = match v { "top" | "middle" | "bottom" => v.to_string(), _ => String::new() };
+                    any = true;
+                }
+                if let Some(v) = patch.get("font").and_then(|x| x.as_str()) {
+                    st.font = if FONT_SAFE_LIST.contains(&v) { v.to_string() } else { String::new() };
+                    any = true;
+                }
+                if let Some(v) = patch.get("font_size").and_then(|x| x.as_f64()) {
+                    st.font_size = if v.is_finite() && v > 0.0 { (v as f32).clamp(8.0, 36.0) } else { 0.0 };
+                    any = true;
+                }
             }
         }
         if !any {
@@ -1590,12 +1663,7 @@ impl SheetModel {
             self.styles.insert(at, s);
         }
         self.rows += count;
-        for m in self.merges.iter_mut() {
-            if m[0] >= at { m[0] += count; m[2] += count; }
-            else if m[2] >= at { m[2] += count; }
-        }
-        remap_keys(&mut self.comments, 0, at, count as isize);
-        remap_keys(&mut self.links, 0, at, count as isize);
+        self.remap_after_dim_change(0, at, count as isize);
         self.finish(before, format!("{}", at + 1), false)
     }
 
@@ -1605,6 +1673,7 @@ impl SheetModel {
         let at = at.min(self.rows.saturating_sub(1));
         let end = (at + count).min(self.rows);
         let n = end - at;
+        let mut removed = 0usize;
         for _ in 0..n {
             if self.rows <= 1 {
                 break;
@@ -1614,21 +1683,70 @@ impl SheetModel {
             self.raws.remove(at);
             self.styles.remove(at);
             self.rows -= 1;
+            removed += 1;
         }
-        let row_now = self.rows;
-        self.merges.retain_mut(|m| {
-            if m[2] < at { return true; }
-            if m[0] >= end { m[0] -= n; m[2] -= n; return true; }
-            false
-        });
-        if row_now == 0 {
+        if self.rows == 0 {
             let (c, m, r, s) = self.blank_row();
             self.cells.push(c); self.marks.push(m); self.raws.push(r); self.styles.push(s);
             self.rows = 1;
         }
-        remap_keys(&mut self.comments, 0, at, -(n as isize));
-        remap_keys(&mut self.links, 0, at, -(n as isize));
+        self.remap_after_dim_change(0, at, -(removed as isize));
         self.finish(before, format!("{}", at + 1), false)
+    }
+
+    /// Delete a batch of duplicate 0-based row indices in a single pass:
+    /// one remap and one `finish()` (one undo step).
+    fn delete_rows_batch(&mut self, targets: &[usize]) {
+        let mut rows: Vec<usize> = targets.to_vec();
+        rows.sort_unstable();
+        rows.dedup();
+        rows.retain(|&r| r < self.rows);
+        if rows.is_empty() { return; }
+        let drop: HashSet<usize> = rows.iter().copied().collect();
+        let old_rows = self.rows;
+        let mut old_cells = std::mem::take(&mut self.cells).into_iter();
+        let mut old_marks = std::mem::take(&mut self.marks).into_iter();
+        let mut old_raws = std::mem::take(&mut self.raws).into_iter();
+        let mut old_styles = std::mem::take(&mut self.styles).into_iter();
+        self.cells = Vec::with_capacity(old_rows - drop.len());
+        self.marks = Vec::with_capacity(old_rows - drop.len());
+        self.raws = Vec::with_capacity(old_rows - drop.len());
+        self.styles = Vec::with_capacity(old_rows - drop.len());
+        for r in 0..old_rows {
+            let c = old_cells.next().unwrap_or_default();
+            let m = old_marks.next().unwrap_or_default();
+            let rw = old_raws.next().unwrap_or_default();
+            let s = old_styles.next().unwrap_or_default();
+            if !drop.contains(&r) {
+                self.cells.push(c);
+                self.marks.push(m);
+                self.raws.push(rw);
+                self.styles.push(s);
+            }
+        }
+        let keep = self.cells.len();
+        if keep == 0 {
+            let (c, m, r, s) = self.blank_row();
+            self.cells.push(c); self.marks.push(m); self.raws.push(r); self.styles.push(s);
+            self.rows = 1;
+        } else {
+            self.rows = keep;
+        }
+        // Descending contiguous runs keep every remap in original coordinate space.
+        let mut runs: Vec<(usize, isize)> = Vec::new();
+        for &r in rows.iter().rev() {
+            if let Some(last) = runs.last_mut() {
+                if last.0 == r + 1 {
+                    last.0 = r;
+                    last.1 -= 1;
+                    continue;
+                }
+            }
+            runs.push((r, -1));
+        }
+        for (at, delta) in runs {
+            self.remap_after_dim_change(0, at, delta);
+        }
     }
 
     pub fn insert_cols(&mut self, at: usize, count: usize) -> EditorPatch {
@@ -1644,12 +1762,7 @@ impl SheetModel {
                 self.styles[r].insert(at + k, CellStyle::default());
             }
         }
-        for m in self.merges.iter_mut() {
-            if m[1] >= at { m[1] += count; m[3] += count; }
-            else if m[3] >= at { m[3] += count; }
-        }
-        remap_keys(&mut self.comments, 1, at, count as isize);
-        remap_keys(&mut self.links, 1, at, count as isize);
+        self.remap_after_dim_change(1, at, count as isize);
         self.finish(before, cell_name(0, at), false)
     }
 
@@ -1670,14 +1783,226 @@ impl SheetModel {
                 self.styles[r].remove(at);
             }
         }
-        self.merges.retain_mut(|m| {
-            if m[3] < at { return true; }
-            if m[1] >= end { m[1] -= n; m[3] -= n; return true; }
-            false
-        });
-        remap_keys(&mut self.comments, 1, at, -(n as isize));
-        remap_keys(&mut self.links, 1, at, -(n as isize));
+        self.remap_after_dim_change(1, at, -(n as isize));
         self.finish(before, cell_name(0, at.min(self.n_cols().saturating_sub(1))), false)
+    }
+
+    /// V6.0 D-14: the single coordinate-remapping entry point after any row/column
+    /// insertion or deletion (`axis`: 0 = row, 1 = column; `delta > 0` inserts, `< 0` deletes).
+    /// Covers merges, comments, links, CF rules, validations, charts and sparklines.
+    fn remap_after_dim_change(&mut self, axis: usize, at: usize, delta: isize) {
+        if delta == 0 { return; }
+        let n = if delta < 0 { (-delta) as usize } else { 0 };
+        let d = if delta > 0 { delta as usize } else { 0 };
+        let del_end = at + n;
+        let max_r = self.rows.max(1);
+        let max_c = self.n_cols().max(1);
+
+        // 1. merges: match the historical insert/delete rules exactly.
+        self.merges.retain_mut(|m| {
+            let (s, e) = if axis == 0 { (m[0], m[2]) } else { (m[1], m[3]) };
+            if delta > 0 {
+                if s >= at {
+                    if axis == 0 { m[0] += d; m[2] += d; } else { m[1] += d; m[3] += d; }
+                } else if e >= at {
+                    if axis == 0 { m[2] += d; } else { m[3] += d; }
+                }
+                true
+            } else if e < at {
+                true
+            } else if s >= del_end {
+                if axis == 0 { m[0] -= n; m[2] -= n; } else { m[1] -= n; m[3] -= n; }
+                true
+            } else {
+                false
+            }
+        });
+
+        // 2. comments / links (0-based `(r,c)` keys).
+        remap_keys(&mut self.comments, axis, at, delta);
+        remap_keys(&mut self.links, axis, at, delta);
+
+        // 3. conditional formatting and validation ranges.
+        self.cf_rules.retain_mut(|rule| match remap_range_span(
+            if axis == 0 { rule.range[0] } else { rule.range[1] },
+            if axis == 0 { rule.range[2] } else { rule.range[3] },
+            at, delta,
+        ) {
+            Some((s, e)) => {
+                if axis == 0 { rule.range[0] = s; rule.range[2] = e; }
+                else { rule.range[1] = s; rule.range[3] = e; }
+                true
+            }
+            None => false,
+        });
+        self.validations.retain_mut(|rule| match remap_range_span(
+            if axis == 0 { rule.range[0] } else { rule.range[1] },
+            if axis == 0 { rule.range[2] } else { rule.range[3] },
+            at, delta,
+        ) {
+            Some((s, e)) => {
+                if axis == 0 { rule.range[0] = s; rule.range[2] = e; }
+                else { rule.range[1] = s; rule.range[3] = e; }
+                true
+            }
+            None => false,
+        });
+
+        // 4. floating chart anchors: anchors falling in a deleted area remove the chart.
+        self.charts.retain_mut(|ch| {
+            let pos = if axis == 0 { ch.anchor_row } else { ch.anchor_col };
+            match remap_pos(pos, at, delta) {
+                Some(np) => {
+                    if axis == 0 { ch.anchor_row = np; } else { ch.anchor_col = np; }
+                    true
+                }
+                None => false,
+            }
+        });
+
+        // 5. sparklines: 1-based placement and canonical single-row/column range.
+        self.sparklines.retain_mut(|sp| {
+            let pr = sp.r.saturating_sub(1);
+            let pc = sp.c.saturating_sub(1);
+            let pos = if axis == 0 { pr } else { pc };
+            let Some(new_pos) = remap_pos(pos, at, delta) else { return false; };
+            let (nr, nc) = if axis == 0 { (new_pos, pc) } else { (pr, new_pos) };
+            sp.r = (nr + 1).min(max_r);
+            sp.c = (nc + 1).min(max_c);
+            let Some((_, (r0, c0), Some((r1, c1)))) = parse_named_ref(&sp.range) else {
+                return false;
+            };
+            let (r0, r1) = if r0 <= r1 { (r0, r1) } else { (r1, r0) };
+            let (c0, c1) = if c0 <= c1 { (c0, c1) } else { (c1, c0) };
+            let (s, e) = if axis == 0 { (r0, r1) } else { (c0, c1) };
+            let Some((ns, ne)) = remap_range_span(s, e, at, delta) else { return false; };
+            let (nr0, nr1, nc0, nc1) = if axis == 0 { (ns, ne, c0, c1) } else { (r0, r1, ns, ne) };
+            sp.range = if nr0 == nr1 && nc0 == nc1 {
+                cell_name(nr0, nc0)
+            } else {
+                format!("{}:{}", cell_name(nr0, nc0), cell_name(nr1, nc1))
+            };
+            true
+        });
+    }
+
+    /// V6.0 E1: delete duplicate rows inside a 1-based-inclusive selection expressed as
+    /// 0-based `(r0,c0,r1,c1)`, comparing `key_cols` (0-based) via `styled_display`.
+    /// The first occurrence is kept; one undo step restores values, styles, comments and
+    /// object coordinates.
+    pub fn remove_duplicates(
+        &mut self,
+        r0: usize,
+        c0: usize,
+        r1: usize,
+        c1: usize,
+        key_cols: &[usize],
+        has_header: bool,
+    ) -> AppResult<EditorPatch> {
+        if key_cols.is_empty() {
+            return Err(AppError::validation("请至少选择一列作为判定依据"));
+        }
+        let (r0, c0, r1, c1) = Self::norm_rect(r0, c0, r1, c1);
+        let r1 = r1.min(self.rows.saturating_sub(1));
+        let c1 = c1.min(self.n_cols().saturating_sub(1));
+        if r0 > r1 || c0 > c1 || key_cols.iter().any(|&kc| kc < c0 || kc > c1) {
+            return Err(AppError::validation("判定列超出选区范围"));
+        }
+        let sel = cell_name(r0, c0);
+        let start = r0 + if has_header && r1 > r0 { 1 } else { 0 };
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut drop_rows: Vec<usize> = Vec::new();
+        for r in start..=r1 {
+            let key = key_cols.iter()
+                .map(|&kc| self.styled_display(r, kc))
+                .collect::<Vec<String>>()
+                .join("\u{1f}");
+            if !seen.insert(key) {
+                drop_rows.push(r);
+            }
+        }
+        if drop_rows.is_empty() {
+            let mut p = self.patch_ok(sel, false);
+            p.duplicates_removed = 0;
+            return Ok(p);
+        }
+        let before = self.snapshot();
+        let removed = drop_rows.len() as u32;
+        self.delete_rows_batch(&drop_rows);
+        let mut p = self.finish(before, sel, false);
+        p.duplicates_removed = removed;
+        Ok(p)
+    }
+
+    /// V6.0 E7: add an inline sparkline at 1-based `(r, c)` sourced from a single
+    /// row/column of this sheet (`A1:A5` / `B2:F2`).
+    pub fn spark_add(
+        &mut self,
+        r: usize,
+        c: usize,
+        range: &str,
+        kind: &str,
+        color: &str,
+        markers: bool,
+    ) -> AppResult<EditorPatch> {
+        let k = kind.trim();
+        if !matches!(k, "line" | "column") {
+            return Err(AppError::validation("不支持的迷你图类型（line/column）"));
+        }
+        let col = color.trim();
+        if !is_hex_color(col) {
+            return Err(AppError::validation("迷你图颜色无效（应为 #RRGGBB）"));
+        }
+        let bad_range = || AppError::validation("迷你图数据范围无效（仅支持本表单行或单列，如 B2:B13）");
+        let (sheet, (r0, c0), Some((r1, c1))) = parse_named_ref(range.trim()).ok_or_else(bad_range)? else {
+            return Err(bad_range());
+        };
+        if sheet.is_some() { return Err(bad_range()); }
+        let (r0, r1) = if r0 <= r1 { (r0, r1) } else { (r1, r0) };
+        let (c0, c1) = if c0 <= c1 { (c0, c1) } else { (c1, c0) };
+        if (r0 == r1) == (c0 == c1) { return Err(bad_range()); }
+        let n_points = if r0 == r1 { c1 - c0 + 1 } else { r1 - r0 + 1 };
+        if n_points > 64 {
+            return Err(AppError::validation("迷你图数据范围不能超过 64 个点"));
+        }
+        if r1 >= self.rows || c1 >= self.n_cols() { return Err(bad_range()); }
+        if r == 0 || c == 0 || r > self.rows || c > self.n_cols() {
+            return Err(AppError::validation("迷你图放置单元格超出范围"));
+        }
+        let pr = r - 1;
+        let pc = c - 1;
+        if pr >= r0 && pr <= r1 && pc >= c0 && pc <= c1 {
+            return Err(AppError::validation("迷你图数据范围与放置单元格重叠"));
+        }
+        if self.sparklines.len() >= 200 {
+            return Err(AppError::validation("迷你图数量超过上限 200"));
+        }
+        let canonical = if r0 == r1 && c0 == c1 {
+            cell_name(r0, c0)
+        } else {
+            format!("{}:{}", cell_name(r0, c0), cell_name(r1, c1))
+        };
+        let id = self.sparklines.iter().map(|s| s.id).max().unwrap_or(0) + 1;
+        let before = self.snapshot();
+        self.sparklines.push(SheetSpark {
+            id, r, c, range: canonical, kind: k.to_string(), color: col.to_string(), markers,
+        });
+        Ok(self.finish(before, cell_name(pr, pc), false))
+    }
+
+    /// V6.0 E7: remove one sparkline by id.
+    pub fn spark_remove(&mut self, id: u32) -> AppResult<EditorPatch> {
+        let pos = self.sparklines.iter().position(|s| s.id == id)
+            .ok_or_else(|| AppError::validation("迷你图不存在"))?;
+        let before = self.snapshot();
+        self.sparklines.remove(pos);
+        Ok(self.finish(before, String::new(), false))
+    }
+
+    /// V6.0 E6: toggle the read-only protection state of this sheet.
+    pub fn set_protected(&mut self, on: bool) -> EditorPatch {
+        self.protected = on;
+        self.patch_ok(String::new(), false)
     }
 
     /// Single-key sort (V5.1 signature preserved; delegates to `sort_multi`).
@@ -2399,9 +2724,12 @@ fn fmt_cell_num(n: f64) -> String {
 }
 
 /// True for `#RRGGBB` colour strings.
-fn is_hex_color(s: &str) -> bool {
+pub fn is_hex_color(s: &str) -> bool {
     s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit())
 }
+
+/// V6.0 E8/E9: allow-listed font families (anything else falls back to default `""`).
+pub const FONT_SAFE_LIST: [&str; 5] = ["等线", "微软雅黑", "宋体", "黑体", "Consolas"];
 
 /// V5.4 M6: chart kinds supported by `ui/js/charts/render.js` for in-sheet objects.
 pub const CHART_KINDS: [&str; 7] = ["bar", "line", "area", "pie", "scatter", "histogram", "doughnut"];

@@ -60,14 +60,22 @@ pub struct WorkbookModel {
     pub sheets: Vec<SheetModel>,
     pub names: Vec<String>,
     pub active: usize,
+    /// V6.0 E3: tab colours parallel to `names`; `""` = no colour.
+    pub colors: Vec<String>,
 }
 
 impl WorkbookModel {
     pub fn view(&self) -> crate::model::WorkbookView {
+        let mut colors = self.colors.clone();
+        while colors.len() < self.names.len() {
+            colors.push(String::new());
+        }
+        colors.truncate(self.names.len());
         crate::model::WorkbookView {
             names: self.names.clone(),
             active: self.active,
             sheet: self.names.get(self.active).cloned().unwrap_or_default(),
+            colors,
         }
     }
 }
@@ -100,6 +108,9 @@ pub struct AppInner {
     /// V5.4 M5/M6: single-sheet pivot / charts restored from `.stproj` before `edit` exists.
     pub pending_pivot: Option<Value>,
     pub pending_charts: Vec<crate::model::SheetChart>,
+    /// V6.0 E6/E7: single-sheet protection / sparklines staged before `edit` exists.
+    pub pending_protected: bool,
+    pub pending_sparklines: Vec<crate::model::SheetSpark>,
     pub project_path: String,
     pub dirty: bool,
     pub stale: bool,
@@ -123,7 +134,8 @@ impl AppInner {
     pub fn apply_pending_sheet_annotations(&mut self) {
         let empty = self.pending_comments.is_empty() && self.pending_links.is_empty()
             && self.pending_col_widths.is_empty() && self.pending_row_heights.is_empty()
-            && self.pending_pivot.is_none() && self.pending_charts.is_empty();
+            && self.pending_pivot.is_none() && self.pending_charts.is_empty()
+            && !self.pending_protected && self.pending_sparklines.is_empty();
         if empty { return; }
         if let Some(sm) = self.edit.as_mut() {
             sm.comments.extend(self.pending_comments.clone());
@@ -132,6 +144,8 @@ impl AppInner {
             sm.row_heights.extend(self.pending_row_heights.clone());
             if let Some(p) = &self.pending_pivot { sm.pivot = Some(p.clone()); }
             if !self.pending_charts.is_empty() { sm.charts = self.pending_charts.clone(); }
+            if self.pending_protected { sm.protected = true; }
+            if !self.pending_sparklines.is_empty() { sm.sparklines = self.pending_sparklines.clone(); }
         }
         if let Some(first) = self.workbook.sheets.first_mut() {
             first.comments.extend(self.pending_comments.clone());
@@ -140,6 +154,8 @@ impl AppInner {
             first.row_heights.extend(self.pending_row_heights.clone());
             if let Some(p) = &self.pending_pivot { first.pivot = Some(p.clone()); }
             if !self.pending_charts.is_empty() { first.charts = self.pending_charts.clone(); }
+            if self.pending_protected { first.protected = true; }
+            if !self.pending_sparklines.is_empty() { first.sparklines = self.pending_sparklines.clone(); }
         }
         self.pending_comments.clear();
         self.pending_links.clear();
@@ -147,6 +163,8 @@ impl AppInner {
         self.pending_row_heights.clear();
         self.pending_pivot = None;
         self.pending_charts.clear();
+        self.pending_protected = false;
+        self.pending_sparklines.clear();
     }
 
     pub fn new(settings: Settings, custom_metrics: Vec<CustomMetric>, custom_algos: Vec<CustomAlgo>, prefs_dir: std::path::PathBuf) -> Self {
@@ -189,7 +207,7 @@ impl AppInner {
             custom_metrics,
             custom_algos,
             result: None,
-            workbook: WorkbookModel { sheets: Vec::new(), names: Vec::new(), active: 0 },
+            workbook: WorkbookModel { sheets: Vec::new(), names: Vec::new(), active: 0, colors: Vec::new() },
             edit: None,
             raw_edit: None,
             edited_applied: false,
@@ -203,6 +221,8 @@ impl AppInner {
             pending_row_heights: HashMap::new(),
             pending_pivot: None,
             pending_charts: Vec::new(),
+            pending_protected: false,
+            pending_sparklines: Vec::new(),
             project_path: String::new(),
             dirty: false,
             stale: false,

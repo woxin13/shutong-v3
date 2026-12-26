@@ -51,11 +51,17 @@ fn is_key(s: &str) -> bool {
 }
 
 fn dictionaries() -> (BTreeSet<String>, BTreeSet<String>) {
-    let src = read("ui/js/i18n.js");
-    let zh_at = src.find("zh: {").expect("zh block");
-    let en_at = src.find("en: {").expect("en block");
-    let zh = extract_keys(&src[zh_at..en_at]);
-    let en = extract_keys(&src[en_at..]);
+    let mut zh = BTreeSet::new();
+    let mut en = BTreeSet::new();
+    for rel in ["ui/js/i18n.js", "ui/js/i18n_xl.js", "ui/js/i18n_cdr.js"] {
+        let p = root().join(rel);
+        if !p.exists() { continue; } // fragment may be absent after flatten
+        let src = std::fs::read_to_string(&p).unwrap();
+        let zh_at = src.find("zh: {").unwrap_or(0);
+        let en_at = src.find("en: {").unwrap_or(src.len());
+        zh.extend(extract_keys(&src[zh_at..en_at]));
+        en.extend(extract_keys(&src[en_at..]));
+    }
     (zh, en)
 }
 

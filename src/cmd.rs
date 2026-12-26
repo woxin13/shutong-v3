@@ -22,6 +22,15 @@ fn lock_err() -> AppError {
     AppError::internal("状态锁异常")
 }
 
+/// V6.0 E6: central guard for every write command on the active result sheet.
+/// Read-only queries, sheet switching/zooming/view state and `raw_*` are exempt.
+fn ensure_editable(g: &crate::state::AppInner) -> AppResult<()> {
+    if g.edit.as_ref().map(|m| m.protected).unwrap_or(false) {
+        return Err(AppError::validation("工作表受保护"));
+    }
+    Ok(())
+}
+
 fn default_dir(state: &AppState) -> String {
     let g = state.inner.lock().ok();
     let last = g.as_ref().map(|i| i.settings.last_export_dir.clone()).unwrap_or_default();
@@ -1088,6 +1097,7 @@ pub fn editor_open(state: State<'_, AppState>) -> AppResult<EditorMeta> {
             g.workbook.names.push("Sheet1".into());
             g.workbook.active = 0;
         }
+        while g.workbook.colors.len() < g.workbook.names.len() { g.workbook.colors.push(String::new()); }
         g.edit = Some(sm);
     }
     // V5.2 M5: apply single-sheet comments/links staged by `open_from_doc`.
@@ -1095,7 +1105,7 @@ pub fn editor_open(state: State<'_, AppState>) -> AppResult<EditorMeta> {
     let cfg = g.settings.editor.clone();
     let col_w = vec![cfg.first_col_w, cfg.col_w, cfg.col_w, cfg.col_w, cfg.col_w];
     let wb = if g.workbook.names.is_empty() {
-        Some(crate::model::WorkbookView { names: vec!["Sheet1".into()], active: 0, sheet: "Sheet1".into() })
+        Some(crate::model::WorkbookView { names: vec!["Sheet1".into()], active: 0, sheet: "Sheet1".into(), colors: vec![String::new()] })
     } else { Some(g.workbook.view()) };
     let sm = g.edit.as_ref().ok_or_else(|| AppError::internal("编辑副本创建失败"))?;
     let mut meta = sm.meta(col_w, cfg.row_h);
@@ -1169,6 +1179,7 @@ pub fn editor_page(state: State<'_, AppState>, offset: Option<u32>, limit: Optio
 #[tauri::command(rename_all = "snake_case")]
 pub fn editor_set(state: State<'_, AppState>, row: u32, col: u32, text: String) -> AppResult<EditorPatch> {
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
     if row == 0 || col == 0 {
         return Err(AppError::validation("行列从 1 开始"));
@@ -1179,6 +1190,7 @@ pub fn editor_set(state: State<'_, AppState>, row: u32, col: u32, text: String) 
 #[tauri::command(rename_all = "snake_case")]
 pub fn editor_undo(state: State<'_, AppState>) -> AppResult<EditorPatch> {
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
     Ok(sm.undo())
 }
@@ -1186,6 +1198,7 @@ pub fn editor_undo(state: State<'_, AppState>) -> AppResult<EditorPatch> {
 #[tauri::command(rename_all = "snake_case")]
 pub fn editor_redo(state: State<'_, AppState>) -> AppResult<EditorPatch> {
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
     Ok(sm.redo())
 }
@@ -1205,6 +1218,7 @@ pub fn editor_set_range(
     as_text: Option<bool>,
 ) -> AppResult<EditorPatch> {
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
     if row == 0 || col == 0 {
         return Err(AppError::validation("行列从 1 开始"));
@@ -1223,6 +1237,7 @@ pub fn editor_freeze(state: State<'_, AppState>, rows: u32, cols: u32) -> AppRes
         return Err(AppError::validation("冻结行列数需在 0–50 之间"));
     }
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
     Ok(sm.set_freeze(rows as usize, cols as usize))
 }
@@ -1245,6 +1260,7 @@ pub fn editor_cf_add(
         return Err(AppError::validation("行列从 1 开始"));
     }
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
     sm.cf_add(&kind, [rc1(r0), rc1(c0), rc1(r1), rc1(c1)], op.as_deref(), v1, v2, color.as_deref(), colors.as_deref())
 }
@@ -1255,6 +1271,7 @@ pub fn editor_cf_clear(state: State<'_, AppState>, r0: u32, c0: u32, r1: u32, c1
         return Err(AppError::validation("行列从 1 开始"));
     }
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
     sm.cf_clear(rc1(r0), rc1(c0), rc1(r1), rc1(c1))
 }
@@ -1263,6 +1280,7 @@ pub fn editor_cf_clear(state: State<'_, AppState>, r0: u32, c0: u32, r1: u32, c1
 #[tauri::command(rename_all = "snake_case")]
 pub fn editor_cf_remove(state: State<'_, AppState>, id: u32) -> AppResult<EditorPatch> {
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
     sm.cf_remove_by_id(id)
 }
@@ -1271,6 +1289,7 @@ pub fn editor_cf_remove(state: State<'_, AppState>, id: u32) -> AppResult<Editor
 #[tauri::command(rename_all = "snake_case")]
 pub fn editor_cf_move(state: State<'_, AppState>, id: u32, dir: String) -> AppResult<EditorPatch> {
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
     sm.cf_move(id, &dir)
 }
@@ -1297,6 +1316,7 @@ pub fn editor_cf_add_adv(
         return Err(AppError::validation("行列从 1 开始"));
     }
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
     let names = g.defined_names.clone();
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
     // formula 规则可能引用工作簿级名称区域。
@@ -1318,6 +1338,7 @@ pub fn editor_cf_add_adv(
 #[tauri::command(rename_all = "snake_case")]
 pub fn editor_pivot_set(state: State<'_, AppState>, spec: Option<Value>) -> AppResult<()> {
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
     sm.pivot_set(spec);
     Ok(())
@@ -1340,6 +1361,7 @@ pub fn editor_chart_add(
         return Err(AppError::validation("行列从 1 开始"));
     }
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
     sm.chart_add((row - 1) as usize, (col - 1) as usize, w, h, &kind, &source, &title)
 }
@@ -1349,6 +1371,7 @@ pub fn editor_chart_add(
 #[tauri::command(rename_all = "snake_case")]
 pub fn editor_chart_update(state: State<'_, AppState>, id: u32, patch: Value) -> AppResult<EditorPatch> {
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
     sm.chart_update(id, &patch)
 }
@@ -1357,6 +1380,7 @@ pub fn editor_chart_update(state: State<'_, AppState>, id: u32, patch: Value) ->
 #[tauri::command(rename_all = "snake_case")]
 pub fn editor_chart_remove(state: State<'_, AppState>, id: u32) -> AppResult<EditorPatch> {
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
     sm.chart_remove(id)
 }
@@ -1370,6 +1394,7 @@ pub fn editor_format_painter(state: State<'_, AppState>, src: Vec<u32>, dst: Vec
         return Err(AppError::validation("行列从 1 开始"));
     }
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
     sm.format_painter(
         [rc1(src[0]), rc1(src[1]), rc1(src[2]), rc1(src[3])],
@@ -1390,6 +1415,7 @@ pub fn editor_border(
         return Err(AppError::validation("不支持的边框线型"));
     }
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
     Ok(sm.style_border(rc1(r0), rc1(c0), rc1(r1), rc1(c1), &edges, &color, &style))
 }
@@ -1424,6 +1450,7 @@ pub fn editor_validation_add(
         kind, items, min, max, allow_blank, message, source,
     };
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
     Ok(sm.validation_add(rule))
 }
@@ -1431,6 +1458,7 @@ pub fn editor_validation_add(
 #[tauri::command(rename_all = "snake_case")]
 pub fn editor_validation_clear(state: State<'_, AppState>, r0: u32, c0: u32, r1: u32, c1: u32) -> AppResult<EditorPatch> {
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
     Ok(sm.validation_clear(rc1(r0), rc1(c0), rc1(r1), rc1(c1)))
 }
@@ -1438,6 +1466,7 @@ pub fn editor_validation_clear(state: State<'_, AppState>, r0: u32, c0: u32, r1:
 #[tauri::command(rename_all = "snake_case")]
 pub fn editor_clear_range(state: State<'_, AppState>, r0: u32, c0: u32, r1: u32, c1: u32) -> AppResult<EditorPatch> {
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
     Ok(sm.clear_range(rc1(r0), rc1(c0), rc1(r1), rc1(c1)))
 }
@@ -1445,6 +1474,7 @@ pub fn editor_clear_range(state: State<'_, AppState>, r0: u32, c0: u32, r1: u32,
 #[tauri::command(rename_all = "snake_case")]
 pub fn editor_fill(state: State<'_, AppState>, src: Vec<u32>, dst: Vec<u32>, mode: Option<String>) -> AppResult<EditorPatch> {
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
     if src.len() != 4 || dst.len() != 4 {
         return Err(AppError::validation("区域需为 4 个坐标"));
@@ -1456,6 +1486,7 @@ pub fn editor_fill(state: State<'_, AppState>, src: Vec<u32>, dst: Vec<u32>, mod
 #[tauri::command(rename_all = "snake_case")]
 pub fn editor_style(state: State<'_, AppState>, r0: u32, c0: u32, r1: u32, c1: u32, patch: Value) -> AppResult<EditorPatch> {
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
     Ok(sm.style_range(rc1(r0), rc1(c0), rc1(r1), rc1(c1), &patch))
 }
@@ -1463,6 +1494,7 @@ pub fn editor_style(state: State<'_, AppState>, r0: u32, c0: u32, r1: u32, c1: u
 #[tauri::command(rename_all = "snake_case")]
 pub fn editor_merge(state: State<'_, AppState>, r0: u32, c0: u32, r1: u32, c1: u32, unmerge: bool) -> AppResult<EditorPatch> {
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
     Ok(sm.merge_range(rc1(r0), rc1(c0), rc1(r1), rc1(c1), unmerge))
 }
@@ -1470,6 +1502,7 @@ pub fn editor_merge(state: State<'_, AppState>, r0: u32, c0: u32, r1: u32, c1: u
 #[tauri::command(rename_all = "snake_case")]
 pub fn editor_insert_rows(state: State<'_, AppState>, at: u32, count: u32) -> AppResult<EditorPatch> {
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
     Ok(sm.insert_rows(rc1(at), count.max(1) as usize))
 }
@@ -1477,6 +1510,7 @@ pub fn editor_insert_rows(state: State<'_, AppState>, at: u32, count: u32) -> Ap
 #[tauri::command(rename_all = "snake_case")]
 pub fn editor_delete_rows(state: State<'_, AppState>, at: u32, count: u32) -> AppResult<EditorPatch> {
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
     Ok(sm.delete_rows(rc1(at), count.max(1) as usize))
 }
@@ -1484,6 +1518,7 @@ pub fn editor_delete_rows(state: State<'_, AppState>, at: u32, count: u32) -> Ap
 #[tauri::command(rename_all = "snake_case")]
 pub fn editor_insert_cols(state: State<'_, AppState>, at: u32, count: u32) -> AppResult<EditorPatch> {
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
     Ok(sm.insert_cols(rc1(at), count.max(1) as usize))
 }
@@ -1491,6 +1526,7 @@ pub fn editor_insert_cols(state: State<'_, AppState>, at: u32, count: u32) -> Ap
 #[tauri::command(rename_all = "snake_case")]
 pub fn editor_delete_cols(state: State<'_, AppState>, at: u32, count: u32) -> AppResult<EditorPatch> {
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
     Ok(sm.delete_cols(rc1(at), count.max(1) as usize))
 }
@@ -1502,6 +1538,7 @@ pub fn editor_comment_set(state: State<'_, AppState>, row: u32, col: u32, text: 
         return Err(AppError::validation("行列从 1 开始"));
     }
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
     Ok(sm.set_comment(rc1(row), rc1(col), &text))
 }
@@ -1519,6 +1556,7 @@ pub fn editor_link_set(
         return Err(AppError::validation("行列从 1 开始"));
     }
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
     Ok(sm.set_link(rc1(row), rc1(col), &url, display))
 }
@@ -1609,6 +1647,7 @@ pub fn editor_col_width(state: State<'_, AppState>, col: u32, width: f64) -> App
         return Err(AppError::validation("列宽参数无效"));
     }
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
     let p = sm.set_col_width(rc1(col), width);
     sync_active_sheet(&mut g);
@@ -1621,6 +1660,7 @@ pub fn editor_row_height(state: State<'_, AppState>, row: u32, height: f64) -> A
         return Err(AppError::validation("行高参数无效"));
     }
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
     let p = sm.set_row_height(rc1(row), height);
     sync_active_sheet(&mut g);
@@ -1631,6 +1671,7 @@ pub fn editor_row_height(state: State<'_, AppState>, row: u32, height: f64) -> A
 pub fn editor_autofit_col(state: State<'_, AppState>, col: u32) -> AppResult<EditorPatch> {
     if col == 0 { return Err(AppError::validation("行列从 1 开始")); }
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
     let p = sm.autofit_col(rc1(col));
     sync_active_sheet(&mut g);
@@ -1641,6 +1682,7 @@ pub fn editor_autofit_col(state: State<'_, AppState>, col: u32) -> AppResult<Edi
 pub fn editor_autofit_row(state: State<'_, AppState>, row: u32) -> AppResult<EditorPatch> {
     if row == 0 { return Err(AppError::validation("行列从 1 开始")); }
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
     let p = sm.autofit_row(rc1(row));
     sync_active_sheet(&mut g);
@@ -1650,6 +1692,7 @@ pub fn editor_autofit_row(state: State<'_, AppState>, row: u32) -> AppResult<Edi
 #[tauri::command(rename_all = "snake_case")]
 pub fn editor_dimensions_reset(state: State<'_, AppState>) -> AppResult<EditorPatch> {
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
     let p = sm.reset_dimensions();
     sync_active_sheet(&mut g);
@@ -1659,6 +1702,7 @@ pub fn editor_dimensions_reset(state: State<'_, AppState>) -> AppResult<EditorPa
 #[tauri::command(rename_all = "snake_case")]
 pub fn editor_sort(state: State<'_, AppState>, r0: u32, c0: u32, r1: u32, c1: u32, col: u32, asc: bool) -> AppResult<EditorPatch> {
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
     Ok(sm.sort_range(rc1(r0), rc1(c0), rc1(r1), rc1(c1), rc1(col), asc))
 }
@@ -1679,6 +1723,7 @@ pub fn editor_sort_multi(
     }
     let keys: Vec<(usize, bool)> = keys.iter().map(|k| (rc1(k.col), k.asc)).collect();
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
     Ok(sm.sort_multi(rc1(r0), rc1(c0), rc1(r1), rc1(c1), &keys, has_header))
 }
@@ -1710,6 +1755,7 @@ pub fn editor_find_adv(
 #[tauri::command(rename_all = "snake_case")]
 pub fn editor_replace_all(state: State<'_, AppState>, query: String, replace: String, match_case: bool) -> AppResult<EditorPatch> {
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
     Ok(sm.replace_all(&query, &replace, match_case))
 }
@@ -1728,6 +1774,7 @@ pub fn editor_replace_adv(
         return Err(AppError::validation("不支持的查找模式"));
     }
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
     Ok(sm.replace_all_adv(&query, &replace, match_case, &mode, include_formulas))
 }
@@ -1735,6 +1782,7 @@ pub fn editor_replace_adv(
 #[tauri::command(rename_all = "snake_case")]
 pub fn editor_apply(state: State<'_, AppState>) -> AppResult<ResultsView> {
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
     if g.edit.is_none() {
         return Err(AppError::state("编辑副本未打开"));
     }
@@ -1946,8 +1994,12 @@ fn check_raw_style_patch(patch: &Value) -> AppResult<()> {
         if obj.contains_key("numfmt") {
             return Err(AppError::validation("raw 抽屉暂不支持数字格式"));
         }
+        // V6.0 D-09: allow the 4 layout extras, still reject `font` / `font_size`.
         for key in obj.keys() {
-            if !matches!(key.as_str(), "bold" | "italic" | "align" | "color" | "bg") {
+            if !matches!(key.as_str(),
+                "bold" | "italic" | "align" | "color" | "bg"
+                | "wrap" | "underline" | "indent" | "valign"
+            ) {
                 return Err(AppError::validation("raw 抽屉不支持该样式属性"));
             }
         }
@@ -2102,6 +2154,12 @@ fn sync_active_sheet(g: &mut crate::state::AppInner) {
         }
     }
 }
+
+/// V6.0 E3: keep `workbook.colors` strictly parallel to `workbook.names`.
+fn sync_workbook_colors(wb: &mut crate::state::WorkbookModel) {
+    while wb.colors.len() < wb.names.len() { wb.colors.push(String::new()); }
+    wb.colors.truncate(wb.names.len());
+}
 fn unique_sheet_name(names: &[String], want: &str) -> String {
     let base = want.trim();
     let base = if base.is_empty() { "Sheet" } else { base };
@@ -2142,6 +2200,8 @@ pub fn sheet_add(state: State<'_, AppState>, name: String) -> AppResult<Workbook
     let nm = unique_sheet_name(&g.workbook.names, &name);
     g.workbook.sheets.push(sheet::SheetModel::from_raw(vec!["A".into()], &vec![]));
     g.workbook.names.push(nm);
+    sync_workbook_colors(&mut g.workbook);
+    g.workbook.colors.push(String::new());
     g.workbook.active = g.workbook.sheets.len() - 1;
     g.edit = Some(g.workbook.sheets[g.workbook.active].clone());
     Ok(g.workbook.view())
@@ -2162,6 +2222,8 @@ pub fn sheet_remove(state: State<'_, AppState>, idx: u32) -> AppResult<WorkbookV
     }
     g.workbook.sheets.remove(i);
     g.workbook.names.remove(i);
+    sync_workbook_colors(&mut g.workbook);
+    if i < g.workbook.colors.len() { g.workbook.colors.remove(i); }
     if g.workbook.active >= g.workbook.sheets.len() {
         g.workbook.active = g.workbook.sheets.len() - 1;
     } else if i < g.workbook.active {
@@ -2206,6 +2268,7 @@ pub fn sheet_rename(state: State<'_, AppState>, idx: u32, name: String) -> AppRe
         }
     }
     if let Some(sm) = g.edit.as_mut() { rewrite_sheet_refs_in_model(sm, &old, &new); }
+    sync_workbook_colors(&mut g.workbook);
     Ok(g.workbook.view())
 }
 
@@ -2222,6 +2285,7 @@ pub fn sheet_switch(state: State<'_, AppState>, idx: u32) -> AppResult<WorkbookV
     if i >= g.workbook.sheets.len() { return Err(AppError::validation("工作表不存在")); }
     g.workbook.active = i;
     g.edit = Some(g.workbook.sheets[i].clone());
+    sync_workbook_colors(&mut g.workbook);
     Ok(g.workbook.view())
 }
 
@@ -2240,6 +2304,9 @@ pub fn sheet_copy(state: State<'_, AppState>, idx: u32) -> AppResult<WorkbookVie
     let sm = g.workbook.sheets[i].clone();
     g.workbook.sheets.insert(i + 1, sm);
     g.workbook.names.insert(i + 1, nm);
+    sync_workbook_colors(&mut g.workbook);
+    let color = g.workbook.colors.get(i).cloned().unwrap_or_default();
+    g.workbook.colors.insert(i + 1, color);
     g.workbook.active = i + 1;
     g.edit = Some(g.workbook.sheets[g.workbook.active].clone());
     Ok(g.workbook.view())
@@ -2257,12 +2324,127 @@ pub fn sheet_move(state: State<'_, AppState>, idx: u32, to: u32) -> AppResult<Wo
     let active_name = g.workbook.names.get(g.workbook.active).cloned();
     let sm = g.workbook.sheets.remove(from);
     let nm = g.workbook.names.remove(from);
+    sync_workbook_colors(&mut g.workbook);
+    let color = if from < g.workbook.colors.len() { g.workbook.colors.remove(from) } else { String::new() };
     let insert_at = if from < dest { dest - 1 } else { dest };
     g.workbook.sheets.insert(insert_at, sm);
     g.workbook.names.insert(insert_at, nm);
+    g.workbook.colors.insert(insert_at, color);
     g.workbook.active = active_name.and_then(|n| g.workbook.names.iter().position(|x| *x == n)).unwrap_or(0);
     g.edit = Some(g.workbook.sheets[g.workbook.active].clone());
     Ok(g.workbook.view())
+}
+
+// ---------------------------------------------------------------------------
+// V6.0 Excel capability commands (E1 / E3 / E6 / E7)
+// ---------------------------------------------------------------------------
+
+/// V6.0 E1: delete duplicate rows from the result editor selection.
+/// Coordinates are 1-based inclusive; `key_cols` are 1-based column numbers.
+#[tauri::command(rename_all = "snake_case")]
+pub fn editor_remove_duplicates(
+    state: State<'_, AppState>,
+    r0: u32,
+    c0: u32,
+    r1: u32,
+    c1: u32,
+    key_cols: Vec<u32>,
+    has_header: bool,
+) -> AppResult<EditorPatch> {
+    let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
+    let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
+    if r0 == 0 || c0 == 0 || r1 == 0 || c1 == 0 {
+        return Err(AppError::validation("行列从 1 开始"));
+    }
+    let kc: Vec<usize> = key_cols.iter().map(|&v| rc1(v)).collect();
+    sm.remove_duplicates(rc1(r0), rc1(c0), rc1(r1), rc1(c1), &kc, has_header)
+}
+
+/// V6.0 E1: raw-drawer counterpart of `editor_remove_duplicates` (no protection guard).
+#[tauri::command(rename_all = "snake_case")]
+pub fn raw_remove_duplicates(
+    state: State<'_, AppState>,
+    r0: u32,
+    c0: u32,
+    r1: u32,
+    c1: u32,
+    key_cols: Vec<u32>,
+    has_header: bool,
+) -> AppResult<EditorPatch> {
+    let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    let sm = g.raw_edit.as_mut().ok_or_else(|| AppError::state("原始数据编辑副本未打开"))?;
+    if r0 == 0 || c0 == 0 || r1 == 0 || c1 == 0 {
+        return Err(AppError::validation("行列从 1 开始"));
+    }
+    let kc: Vec<usize> = key_cols.iter().map(|&v| rc1(v)).collect();
+    sm.remove_duplicates(rc1(r0), rc1(c0), rc1(r1), rc1(c1), &kc, has_header)
+}
+
+/// V6.0 E3: set (or clear with `""`) the colour of worksheet tab `idx` (0-based).
+#[tauri::command(rename_all = "snake_case")]
+pub fn sheet_set_color(state: State<'_, AppState>, idx: u32, color: String) -> AppResult<WorkbookView> {
+    let c = color.trim();
+    if !c.is_empty() && !sheet::is_hex_color(c) {
+        return Err(AppError::validation("工作表标签颜色无效（应为 #RRGGBB 或空串）"));
+    }
+    let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    sync_active_sheet(&mut g);
+    if g.workbook.sheets.is_empty() {
+        let sm = g.edit.clone().unwrap_or_else(|| sheet::SheetModel::from_raw(vec!["A".into()], &vec![]));
+        g.workbook.sheets.push(sm);
+        g.workbook.names.push("Sheet1".into());
+    }
+    sync_workbook_colors(&mut g.workbook);
+    let i = idx as usize;
+    if i >= g.workbook.names.len() {
+        return Err(AppError::validation("工作表不存在"));
+    }
+    g.workbook.colors[i] = c.to_string();
+    Ok(g.workbook.view())
+}
+
+/// V6.0 E6: toggle protection on the active result sheet. `on = true` makes it read-only;
+/// this command itself is always allowed so the user can unprotect.
+#[tauri::command(rename_all = "snake_case")]
+pub fn editor_sheet_protect(state: State<'_, AppState>, on: bool) -> AppResult<EditorPatch> {
+    let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    if g.edit.is_none() {
+        return Err(AppError::validation("工作表不存在"));
+    }
+    let patch = if let Some(sm) = g.edit.as_mut() {
+        sm.set_protected(on)
+    } else {
+        return Err(AppError::validation("工作表不存在"));
+    };
+    sync_active_sheet(&mut g);
+    Ok(patch)
+}
+
+/// V6.0 E7: add an inline sparkline at 1-based `(r, c)` for a single row/column range.
+#[tauri::command(rename_all = "snake_case")]
+pub fn editor_spark_add(
+    state: State<'_, AppState>,
+    r: u32,
+    c: u32,
+    range: String,
+    kind: String,
+    color: String,
+    markers: Option<bool>,
+) -> AppResult<EditorPatch> {
+    let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
+    let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
+    sm.spark_add(r as usize, c as usize, &range, &kind, &color, markers.unwrap_or(false))
+}
+
+/// V6.0 E7: remove one inline sparkline by id.
+#[tauri::command(rename_all = "snake_case")]
+pub fn editor_spark_remove(state: State<'_, AppState>, id: u32) -> AppResult<EditorPatch> {
+    let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
+    let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
+    sm.spark_remove(id)
 }
 
 #[cfg(test)]
@@ -2272,8 +2454,11 @@ mod tests {
     #[test]
     fn raw_style_patch_guard_allows_only_visual_keys() {
         assert!(check_raw_style_patch(&json!({"bold": true, "italic": false, "align": "center", "color": "#f00", "bg": "#0f0"})).is_ok());
+        assert!(check_raw_style_patch(&json!({"wrap": true, "underline": true, "indent": 2, "valign": "middle"})).is_ok());
         assert!(check_raw_style_patch(&json!({"numfmt": "0.00"})).is_err());
         assert!(check_raw_style_patch(&json!({"bold": true, "numfmt": "0"})).is_err());
+        assert!(check_raw_style_patch(&json!({"font": "宋体"})).is_err());
+        assert!(check_raw_style_patch(&json!({"font_size": 12})).is_err());
         assert!(check_raw_style_patch(&json!({"merges": true})).is_err());
     }
 }
