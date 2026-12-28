@@ -72,10 +72,10 @@ export function mount(ctx) {
     const el = q(sel);
     if (!el) continue;
     el.addEventListener('change', () => {
-      if (document.activeElement === el && Number(el.value) !== 100) applyPercentTransform(ctx, false);
+      if (Number(el.value) !== 100) applyPercentTransform(ctx, false);
     });
     el.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') { e.preventDefault(); applyPercentTransform(ctx, false); }
+      if (e.key === 'Enter') { e.preventDefault(); el.blur(); }
     });
   }
 }

@@ -102,7 +102,7 @@ export function buildEditBar(ctx = {}) {
 export function buildStatusBar(ctx = {}) {
   const summaryEl = h('span', { class: 'v41-status-summary small dim' }, '—');
   const zoom = h('input', {
-    class: 'v41-zoom', type: 'range', min: '10', max: '400', step: '10', value: '100',
+    class: 'v41-zoom', type: 'range', min: '10', max: '400', step: '1', value: '100',
     title: t('editor.status_zoom'), dataset: { act: 'zoom-range' },
   });
   const zoomPct = h('button', { class: 'xl-zoom-pct v41-zoom-val', type: 'button', dataset: { act: 'zoom-panel' }, title: t('xl.zoom_title') }, '100%');

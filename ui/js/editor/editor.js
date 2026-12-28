@@ -32,6 +32,9 @@ import { visWidths, visWidth, visOffsets, wrapRowHeight, hiddenSet, nextVisibleR
 import { applyCellExtras } from './xl/grid_v6.js';
 import { sparkContextMenu, openHideMenu } from './xl/modals.js';
 import { buildEditBar } from './xl/chrome.js';
+import { tableStyleOf } from './xl/tablestyle.js';
+import { bindBorderPaint, setBorderPaint, clampBorderWidth } from './xl/border_paint.js';
+import { bindZoomWheel, zoomAtPoint } from './xl/zoom_wheel.js';
 
 const ROW_H = 30;
 const HEAD_H = 30;
@@ -98,8 +101,19 @@ export async function openEditor() {
   let comments = {};
   let links = {};
   let commentTip = null;
-  // V6.0 session state (never written to .stproj / XLSX)
-  let hidden = { rows: [], cols: [] };
+  // V6.0 session state + V6.1 E1/E2/E3 persisted / view state
+  let hidden = {
+    rows: Array.isArray(meta.hidden?.rows) ? meta.hidden.rows.map(Number) : [],
+    cols: Array.isArray(meta.hidden?.cols) ? meta.hidden.cols.map(Number) : [],
+  };
+  let hiddenPersisted = { rows: hidden.rows.slice(), cols: hidden.cols.slice() };
+  let pendingHidden = 0;
+  let hiddenPersistSeq = 0;
+  let tableFormats = Array.isArray(meta.table_formats) ? meta.table_formats.map((tf) => ({ range: (tf.range || []).map(Number), style: Number(tf.style) })) : [];
+  let previewTableStyle = null;
+  let borderWidth = 1;
+  let borderPaintMode = 'off';
+  let borderPaintOpts = { edges: 'outer', color: '#334155', style: 'solid', width: 1 };
   let showFormulas = false;
   let sheetColors = Array.isArray(meta.workbook && meta.workbook.colors) ? meta.workbook.colors.slice() : [];
   let protectedSheet = !!meta.protected;
@@ -107,7 +121,7 @@ export async function openEditor() {
   let autoSave = false;
   let qatItems = ['save', 'undo', 'redo'];
   let viewMode = 'normal';
-  let printOpts = { margins: 'normal', orient: 'portrait', paper: 'A4', scale: 100, gridlines: true, titles: false, repeatRows: false };
+  let printOpts = { margins: 'normal', orient: 'portrait', paper: 'A4', scale: 100, gridlines: true, titles: false, repeatRows: false, printHidden: false };
   let showComments = true;
   let snapGrid = false;
   let snapShape = false;
@@ -155,6 +169,28 @@ export async function openEditor() {
   const rebuildRowOffsets = () => {
     rowOffsets = visOffsets(total, rowH, hidden.rows);
   };
+  /** Normalize backend-echoed hidden lists without re-issuing the set command. */
+  const adoptHidden = (h) => {
+    if (!h || pendingHidden > 0) return;
+    const maxR = Math.max(1, total), maxC = Math.max(1, cols.length);
+    const clean = (list, max) => Array.from(new Set((list || []).map(Number)
+      .filter((x) => Number.isInteger(x) && x >= 1 && x <= max))).sort((a, b) => a - b);
+    const rows = clean(h.rows, maxR), cs = clean(h.cols, maxC);
+    if (rows.length >= maxR || cs.length >= maxC) return;
+    hidden = { rows, cols: cs };
+    hiddenPersisted = { rows: rows.slice(), cols: cs.slice() };
+  };
+  const persistHidden = (rows, cols) => {
+    const seq = ++hiddenPersistSeq;
+    pendingHidden++;
+    call('editor_hidden_set', { rows, cols }).then((pt) => {
+      pendingHidden = Math.max(0, pendingHidden - 1);
+      if (closed || seq !== hiddenPersistSeq) return;
+      if (pt && pt.ok && pt.hidden) {
+        hiddenPersisted = { rows: (pt.hidden.rows || []).map(Number), cols: (pt.hidden.cols || []).map(Number) };
+      }
+    }).catch(() => { pendingHidden = Math.max(0, pendingHidden - 1); });
+  };
   const setHidden = (hiddenRows, hiddenCols) => {
     // D-08/D-09: shared guard with E2 UI path — clamp to valid bounds and keep >=1 visible row/col.
     // Do not shadow the outer worksheet `cols` array with the hidden-columns argument.
@@ -163,6 +199,7 @@ export async function openEditor() {
       .filter((x) => Number.isInteger(x) && x >= 1 && x <= max))).sort((a, b) => a - b);
     const nextRows = clean(hiddenRows, maxR), nextCols = clean(hiddenCols, maxC);
     if (nextRows.length >= maxR || nextCols.length >= maxC) return false;
+    const changed = nextRows.join() !== hidden.rows.join() || nextCols.join() !== hidden.cols.join();
     hidden = { rows: nextRows, cols: nextCols };
     reorderOffsets();
     reorderHead();
@@ -170,8 +207,25 @@ export async function openEditor() {
     paintWindow();
     paintSelection();
     updateStatus();
+    if (changed) persistHidden(nextRows, nextCols);
     return true;
   };
+  /** Table-style cascade: persisted formats plus a non-persisted hover preview band. */
+  const effectiveTableFormats = () => {
+    if (previewTableStyle === null || previewTableStyle === undefined) return tableFormats;
+    const nr = normRange();
+    return [...tableFormats, { range: [nr.r0 - 1, nr.c0 - 1, nr.r1 - 1, nr.c1 - 1], style: previewTableStyle }];
+  };
+  /** V6.1 E3: border paint controller (initialized after normRange below). */
+  let borderPaintState = null;
+  function setBorderPaintMode(mode) { return borderPaintState ? setBorderPaint(borderPaintState, mode) : 'off'; }
+  function editorZoomAt(z, anchorX, anchorY) {
+    if (typeof anchorX === 'number' && typeof anchorY === 'number') {
+      return zoomAtPoint(gridEl, { zoom: () => editorZoom, setZoom: setEditorZoom }, z, anchorX, anchorY);
+    }
+    setEditorZoom(z);
+    return editorZoom;
+  }
   const reorderOffsets = () => { rebuildRowOffsets(); layout(); };
   const reorderHead = () => { paintHead(); };
   const rowY = (r) => HEAD_H + (rowOffsets[Math.max(0, r - 1)] || 0);
@@ -195,6 +249,29 @@ export async function openEditor() {
     return null;
   }
   const normRange = () => ({ r0: Math.min(sel.r0, sel.r1), c0: Math.min(sel.c0, sel.c1), r1: Math.max(sel.r0, sel.r1), c1: Math.max(sel.c0, sel.c1) });
+  borderPaintState = {
+    mode: 'off', gridEl: null, overlay: null, rect: null,
+    getSel: normRange,
+    setSel: (s) => { sel = { r0: s.r0, c0: s.c0, r1: s.r1, c1: s.c1 }; paintSelection(); },
+    getOpts: () => ({ ...borderPaintOpts, width: borderWidth }),
+    getGeometry: () => ({ colX, rowY, rowH, visWidth: (c) => visWidth(widths, c, hidden.cols) }),
+    isProtected: () => protectedSheet,
+    commit: (rect, mode, opts) => {
+      if (protectedSheet) { toast(t('xl.protect_guard'), 'err'); return Promise.resolve(null); }
+      const edges = mode === 'erase' ? 'none' : (opts.edges || 'outer');
+      return callPatch('editor_border', {
+        r0: rect.r0, c0: rect.c0, r1: rect.r1, c1: rect.c1,
+        edges, color: opts.color || '#334155', style: opts.style || 'solid',
+        width: clampBorderWidth(opts.width ?? borderWidth),
+      });
+    },
+    repaint: () => paintWindow(),
+    onModeChange: (mode) => {
+      borderPaintMode = mode;
+      statusCtx?.syncPaintMode?.(mode);
+      if (mode !== 'off') toast(t(mode === 'draw' ? 'xl.border_paint_on' : 'xl.border_erase_on'), 'info');
+    },
+  };
 
   /* ---------------- DOM skeleton ---------------- */
   const editBarCtx = {};
@@ -220,7 +297,7 @@ export async function openEditor() {
     h('button', { class: 'ed-tb', title: t('editor.align_left'), onclick: () => applyStyle({ align: 'left' }) }, '⯇'),
     h('button', { class: 'ed-tb', title: t('editor.align_center'), onclick: () => applyStyle({ align: 'center' }) }, '≡'),
     h('button', { class: 'ed-tb', title: t('editor.align_right'), onclick: () => applyStyle({ align: 'right' }) }, '⯈'));
-  const borderBtn = h('button', { class: 'ed-btn ed-hasmenu', title: t('editor.border'), dataset: { act: 'border', xlInline: '1' }, onclick: (e) => openBorderMenu(e.currentTarget, { ...menuCtx(), cmd: 'editor_border' }) }, t('editor.border'));
+  const borderBtn = h('button', { class: 'ed-btn ed-hasmenu', title: t('editor.border'), dataset: { act: 'border', xlInline: '1' }, onclick: (e) => openBorderMenu(e.currentTarget, { ...menuCtx(), cmd: 'editor_border', onPaintMode: (m) => setBorderPaintMode(m), onBorderOpts: (o) => { borderPaintOpts = { ...o }; borderWidth = clampBorderWidth(o.width); } }) }, t('editor.border'));
   const validBtn = h('button', { class: 'ed-btn ed-hasmenu', title: t('editor.valid'), dataset: { act: 'validation', xlInline: '1' }, onclick: (e) => openValidationMenu(e.currentTarget, { ...menuCtx(), cmd: 'editor_validation_add', cmdClear: 'editor_validation_clear' }) }, t('editor.valid'));
   const funcBtn = h('button', { class: 'ed-btn ed-hasmenu', title: t('editor.func'), dataset: { act: 'func', xlInline: '1' }, onclick: (e) => openFuncMenu(e.currentTarget, insertFunction) }, t('editor.func'));
   const gotoBtn = h('button', { class: 'ed-btn', title: t('editor.goto') + ' (F5)', dataset: { act: 'goto', xlInline: '1' }, onclick: () => doGoTo() }, t('editor.goto'));
@@ -289,6 +366,8 @@ export async function openEditor() {
     openPrintPreview({
       getRowsData: () => rowsData, cols, widths, title: `${t('editor.sheet_results')} · ${sheetNames[sheetActive] || ''}`,
       visibleRows: filterState,
+      printHidden: () => !!printOpts.printHidden,
+      hidden: () => hidden,
       onClose: () => { printPreviewState.active = false; },
     });
   };
@@ -325,6 +404,7 @@ export async function openEditor() {
   fmtbar.addEventListener('mousedown', (e) => {
     const b = e.target && e.target.closest ? e.target.closest('.ed-btn') : null;
     if (painter && b && b.dataset.act !== 'painter') exitPainter();
+    if (borderPaintMode !== 'off') setBorderPaintMode('off');
   }, true);
 
   const findInp = h('input', { class: 'editor-formula', placeholder: t('editor.find_ph'), spellcheck: 'false' });
@@ -358,17 +438,30 @@ export async function openEditor() {
   // V5.4 M6: chart overlay lives inside the canvas so it scrolls with the grid geometry.
   const chartLayer = h('div', { class: 'v54-chart-layer', dataset: { act: 'chart-layer' } });
   canvas.append(headEl, selBox, fillHandle, traceLayer, chartLayer);
+  const paintRect = h('div', { class: 'v61-paint-rect', hidden: true });
+  canvas.appendChild(paintRect);
   gridEl.appendChild(canvas);
+  borderPaintState.gridEl = gridEl;
+  borderPaintState.overlay = paintRect;
+  const unbindBorderPaint = bindBorderPaint(borderPaintState);
+  const unbindZoomWheel = bindZoomWheel(gridEl, {
+    zoom: () => editorZoom, setZoom: setEditorZoom, zoomAt: editorZoomAt,
+  });
 
   const editBadge = h('span', { class: 'edited-badge' });
   const statEl = h('span', { class: 'ed-stats small dim' });
   const filterStatus = h('span', { class: 'ed-filter-status small dim' }, '');
+  const paintStatus = h('span', { class: 'v61-paint-status small dim', hidden: true }, '');
   const copyVisibleBtn = h('button', { class: 'v53-copy-visible', type: 'button', dataset: { act: 'copy_visible_rows', xlInline: '1' }, title: t(ACT_LABELS.copy_visible_rows), onclick: () => doCopyVisibleRows() }, t(ACT_LABELS.copy_visible_rows));
   statusCtx = {
     mode: 'editor', viewMode,
-    left: h('span', { class: 'row', style: { gap: '10px' } }, editBadge, filterStatus, copyVisibleBtn),
+    left: h('span', { class: 'row', style: { gap: '10px' } }, editBadge, filterStatus, paintStatus, copyVisibleBtn),
     right: [h('button', { class: 'icon-btn', type: 'button', dataset: { act: 'drawer-close', xlInline: '1' }, html: icon('close', 14), title: t('xl.act_drawer_close'), onclick: () => requestClose() })],
     onZoom: setEditorZoom,
+    syncPaintMode: (mode) => {
+      paintStatus.hidden = mode === 'off';
+      paintStatus.textContent = mode === 'draw' ? t('xl.border_paint') : mode === 'erase' ? t('xl.border_paint_erase') : '';
+    },
   };
   const statusbar = buildStatusBar(statusCtx);
   statusCtx.syncLock(protectedSheet);
@@ -388,6 +481,7 @@ export async function openEditor() {
       sheetNames, sheetActive, sheetColors, sparklines, charts, protected: protectedSheet,
       autoSave, qatItems, viewMode, zoom: editorZoom, printOpts, showComments,
       snapGrid, snapShape, calcManual, selectedChartId,
+      tableFormats, borderPaint: borderPaintMode, borderWidth,
     }),
     legacyHandlers: handlers,
     menuCtx,
@@ -405,6 +499,10 @@ export async function openEditor() {
     toggleCommentTips: () => { showComments = !showComments; paintWindow(); },
     syncBackstage: () => ribbonCtx.syncBackstage?.({ sheets: sheetNames.length, rows: total, cols: cols.length, edits: patchInfo.n_edits }),
     gridEl, totalVisibleWidth, visibleWidth, visibleHeight,
+    totalVisibleHeight: () => (rowOffsets[total] || total * defaultRowH()),
+    previewTableStyle: (id) => { previewTableStyle = id; paintWindow(); },
+    applyTableStyle: (id) => applyTableStyleAt(normRange(), id),
+    setBorderPaint: (mode) => setBorderPaintMode(mode),
     scrollToSelection: (nr) => { ensureVisible(nr.r0, nr.c0); },
     repaintAll: () => { paintHead(); paintWindow(); paintSelection(); updateStatus(); },
     recalcRowOffsets: rebuildRowOffsets,
@@ -512,6 +610,10 @@ export async function openEditor() {
       rowsData = pg.rows || [];
       total = pg.total || total;
       cols = pg.cols || cols;
+      adoptHidden(pg.hidden);
+      if (Array.isArray(pg.table_formats)) {
+        tableFormats = pg.table_formats.map((tf) => ({ range: (tf.range || []).map(Number), style: Number(tf.style) }));
+      }
       merges = pg.merges || [];
       freeze = pg.freeze || { rows: 0, cols: 0 };
       cfRules = pg.cf_rules || [];
@@ -749,23 +851,34 @@ export async function openEditor() {
       }
       if (frzCol) cell.style.left = colX(c) + 'px';
       if (mg) cell.style.zIndex = frzRow || frzCol ? '7' : '3';
+      // V6.1 E2 cascade layer 2: table style (below explicit cell style & CF, above default grid).
+      const tsLayer = tableStyleOf(row.r, c, effectiveTableFormats());
+      if (tsLayer) {
+        if (tsLayer.bg) cell.style.background = tsLayer.bg;
+        if (tsLayer.color) cell.style.color = tsLayer.color;
+        if (tsLayer.border) cell.style.borderColor = tsLayer.border;
+      }
       if (st.bold) cell.style.fontWeight = '700';
       if (st.italic) cell.style.fontStyle = 'italic';
       if (st.align) cell.style.justifyContent = st.align === 'right' ? 'flex-end' : st.align === 'center' ? 'center' : 'flex-start';
       if (st.color) cell.style.color = st.color;
       if (st.bg) cell.style.background = st.bg;
-      // T3 borders: draw top/left on every cell, bottom/right only at the visual edge,
-      // so shared edges are painted once and never look doubled.
+      // T3 borders + V6.1 E3 width: draw top/left on every cell, bottom/right only at the
+      // visual edge, so shared edges are painted once and never look doubled.
       const bd = st.borders || [false, false, false, false];
       const bc = st.border_color || st.color || '';
       const bs = st.border_style === 'dashed' ? 'dashed' : st.border_style === 'dotted' ? 'dotted' : 'solid';
+      const bw = Number(st.border_width) > 0 ? `${clampBorderWidth(st.border_width)}pt` : '1px';
       const nrSel = normRange();
       const lastRow = mg ? row.r === mg[2] + 1 || mg[2] + 1 === nrSel.r1 : row.r === nrSel.r1;
       const lastCol = mg ? c === mg[3] + 1 || mg[3] + 1 === nrSel.c1 : c === nrSel.c1;
-      if (bd[0]) cell.style.borderTop = `1px ${bs} ${bc}`;
-      if (bd[3]) cell.style.borderLeft = `1px ${bs} ${bc}`;
-      if (bd[2] && lastRow) cell.style.borderBottom = `1px ${bs} ${bc}`;
-      if (bd[1] && lastCol) cell.style.borderRight = `1px ${bs} ${bc}`;
+      if (bd[0]) cell.style.borderTop = `${bw} ${bs} ${bc}`;
+      if (bd[3]) cell.style.borderLeft = `${bw} ${bs} ${bc}`;
+      if (bd[2] && lastRow) cell.style.borderBottom = `${bw} ${bs} ${bc}`;
+      if (bd[1] && lastCol) cell.style.borderRight = `${bw} ${bs} ${bc}`;
+      if (tsLayer && tsLayer.filter) {
+        cell.appendChild(h('span', { class: 'eg-filter-btn v61-ts-filter', title: t('xl.ts_gallery_title') }, '▾'));
+      }
       // T4 validated cells expose a right-edge dropdown (CSS ::after; no extra DOM/text).
       const vrules = validations.filter((v) => inRange(row.r, c, v.range));
       if (vrules.length) {
@@ -1127,6 +1240,10 @@ export async function openEditor() {
     if (Array.isArray(pt.validations)) validations = pt.validations;
     if (pt.protected !== undefined) protectedSheet = !!pt.protected;
     if (Array.isArray(pt.sparklines)) sparklines = pt.sparklines.slice();
+    if (pt.hidden) adoptHidden(pt.hidden);
+    if (Array.isArray(pt.table_formats)) {
+      tableFormats = pt.table_formats.map((tf) => ({ range: (tf.range || []).map(Number), style: Number(tf.style) }));
+    }
     statusCtx?.syncLock?.(protectedSheet);
     xlActions?.syncDisabled?.(drawer);
     await reload();
@@ -1157,7 +1274,19 @@ export async function openEditor() {
     appliedStyle = { ...(patchObj || {}) };
     await patchCall('editor_style', { r0: nr.r0, c0: nr.c0, r1: nr.r1, c1: nr.c1, patch: patchObj });
   }
-
+  /** V6.1 E2: apply/clear one table style over a 1-based inclusive range. */
+  async function applyTableStyleAt(nr, styleId) {
+    if (protectedSheet) { toast(t('xl.protect_guard'), 'err'); return null; }
+    const id = styleId === null || styleId === undefined || styleId === '' ? null : Number(styleId);
+    if (id !== null && (!Number.isInteger(id) || id < 0 || id > 11)) {
+      toast(t('xl.err_table_style'), 'warn');
+      return null;
+    }
+    previewTableStyle = null;
+    const pt = await callPatch('editor_table_style_set', { r0: nr.r0, c0: nr.c0, r1: nr.r1, c1: nr.c1, style: id });
+    if (pt) toast(t(id === null ? 'xl.ts_cleared' : 'xl.ts_applied'), 'ok');
+    return pt;
+  }
   /** V3.9 SH2: open the shared split preview and write the whole batch atomically. */
   function doSplit(anchorEl) {
     const nr = normRange();
@@ -2319,6 +2448,8 @@ export async function openEditor() {
     document.removeEventListener('keydown', escHandler, true);
     document.removeEventListener('mouseup', onMouseUp);
     window.removeEventListener('resize', paintSelection);
+    unbindBorderPaint();
+    unbindZoomWheel();
     if (nameBoxCtl) nameBoxCtl.destroy();
   }
   function escHandler(e) {
@@ -2395,6 +2526,8 @@ export async function openEditor() {
     get shortcutTable() { return EXCEL_SHORTCUT_GROUPS.flatMap((g) => g.items.map((it) => ({ keys: it.keys, labelKey: it.labelKey, category: g.labelKey }))); },
     switchRibbonTab: (id) => switchRibbonTab(id, drawer),
     setZoom: setEditorZoom,
+    zoomAt: (z, anchorX, anchorY) => editorZoomAt(z, anchorX, anchorY),
+    zoomFit: () => xlActions?.xlHandlers['zoom_fit']?.(),
     // V5.1 M6: workbook shell + pivot debug hooks
     get sheetList() { return sheetNames.slice(); },
     get workbookActive() { return sheetActive; },
@@ -2499,6 +2632,20 @@ export async function openEditor() {
       kind: args.kind || 'line', color: args.color || '#107C41', markers: args.markers ?? false,
     }),
     sparkRemove: (id) => callPatch('editor_spark_remove', { id: Number(id) }),
+    // V6.1 E1–E3 additive debug hooks
+    printHidden: () => !!printOpts.printHidden,
+    setPrintHidden: (v) => { printOpts = { ...printOpts, printHidden: !!v }; },
+    hiddenPersisted: () => ({ rows: hiddenPersisted.rows.slice(), cols: hiddenPersisted.cols.slice() }),
+    get tableFormats() { return tableFormats.map((tf) => ({ range: tf.range.slice(), style: tf.style })); },
+    applyTableStyle: (r0, c0, r1, c1, styleId) => applyTableStyleAt({ r0, c0, r1, c1 }, styleId),
+    get borderPaint() { return borderPaintMode; },
+    setBorderPaint: (mode) => setBorderPaintMode(mode),
+    borderWidth: () => borderWidth,
+    setBorderWidth: (pt) => {
+      borderWidth = clampBorderWidth(pt);
+      borderPaintOpts = { ...borderPaintOpts, width: borderWidth };
+      return borderWidth;
+    },
     get xlErrors() { return xlActions ? xlActions.xlErrors.slice() : []; },
   };
 }

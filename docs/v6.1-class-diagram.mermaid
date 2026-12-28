@@ -1,0 +1,176 @@
+classDiagram
+    class HiddenDims {
+        +Vec~u32~ rows
+        +Vec~u32~ cols
+    }
+    class TableFormat {
+        +[usize;4] range
+        +u32 style
+    }
+    class CellStyle {
+        +[bool;4] borders
+        +String border_color
+        +String border_style
+        +f32 border_width
+        +bool wrap
+        +bool underline
+        +u8 indent
+        +String valign
+        +String font
+        +f32 font_size
+    }
+    class Snapshot {
+        +Vec~Vec~CellStyle~~ styles
+        +HiddenDims hidden
+        +Vec~TableFormat~ table_formats
+        +bool protected
+        +Vec~SheetSpark~ sparklines
+    }
+    class SheetModel {
+        +Vec~String~ cols
+        +usize rows
+        +Vec~Vec~CellStyle~~ styles
+        +HiddenDims hidden
+        +Vec~TableFormat~ table_formats
+        +bool protected
+        +snapshot() Snapshot
+        +restore(s Snapshot)
+        +meta(col_w, row_h) EditorMeta
+        +page(offset, limit) EditorPage
+        +patch_ok(sel, cleared) EditorPatch
+        +style_range(r0,c0,r1,c1,patch) EditorPatch
+        +style_border(r0,c0,r1,c1,edges,color,style,width) EditorPatch
+        +set_hidden(rows, cols) AppResult~EditorPatch~
+        +set_table_style(r0,c0,r1,c1,style) AppResult~EditorPatch~
+        +remap_after_dim_change(axis, at, delta)
+        +finish(before, sel, cleared) EditorPatch
+    }
+    class EditorMeta {
+        +HiddenDims hidden
+        +Vec~TableFormat~ table_formats
+        +Option~WorkbookView~ workbook
+        +bool protected
+    }
+    class EditorPage {
+        +HiddenDims hidden
+        +Vec~TableFormat~ table_formats
+        +Vec~EditorRow~ rows
+    }
+    class EditorPatch {
+        +HiddenDims hidden
+        +Vec~TableFormat~ table_formats
+        +u32 duplicates_removed
+    }
+    class AppInner {
+        +Option~SheetModel~ edit
+        +Option~SheetModel~ raw_edit
+        +WorkbookModel workbook
+        +HiddenDims pending_hidden
+        +Vec~TableFormat~ pending_table_formats
+        +HiddenDims pending_raw_hidden
+        +Vec~TableFormat~ pending_raw_table_formats
+        +apply_pending_sheet_annotations()
+    }
+    class ProjectCodec {
+        +build_doc(inner) Value
+        +read_doc(path) Value
+        +sheet_from_doc(v) Option~SheetModel~
+        +open_from_doc(inner, doc, path, data) ProjectOpen
+    }
+    class EditorCommands {
+        +editor_hidden_set(state, rows, cols) EditorPatch
+        +raw_hidden_set(state, rows, cols) EditorPatch
+        +editor_table_style_set(state, r0,c0,r1,c1,style) EditorPatch
+        +raw_table_style_set(state, r0,c0,r1,c1,style) EditorPatch
+        +editor_border(state, ..., width) EditorPatch
+        +raw_border(state, ..., width) EditorPatch
+        +ensure_editable(g)
+    }
+    class XlGeometry {
+        +visWidths(widths, hiddenCols)
+        +visWidth(widths, c, hiddenCols)
+        +visOffsets(n, heightFn, hiddenRows)
+        +hiddenSet(list)
+    }
+    class XlTableStyle {
+        +TABLE_STYLES
+        +tableStyleLayers(r, c, formats)
+        +openTableStyleGallery(anchor, ctx)
+    }
+    class XlBorderPaint {
+        +setBorderPaint(ctx, mode)
+        +computePaintEdges(r0,c0,r1,c1,r,c,mode)
+        +bindBorderPaint(ctx)
+    }
+    class XlZoomWheel {
+        +bindZoomWheel(gridEl, api)
+    }
+    class DrawState {
+        +Array~Shape~ shapes
+        +Array~Shape~ selection
+        +String tool
+        +Array~Page~ pages
+        +Number activePage
+        +Array~UserGuide~ userGuides
+        +Array~String~ undoStack
+        +snapshot() String
+        +commitHistory(before)
+        +reorderPage(from, to)
+        +projectJson() String
+        +buildSvg(grid, transparent) String
+        +exportImage(ext, scope)
+    }
+    class CdrTable {
+        +tableLayout(sh)
+        +cellGeometry(sh, r, c)
+        +effectiveCellStyle(sh, r, c)
+        +renderCanvas(c, sh, ctx)
+        +renderSvg(sh, ctx)
+        +hitTableCell(sh, x, y)
+        +insertTable(opts)
+        +tableOps
+        +mount(ctx)
+    }
+    class CdrTransformDocker {
+        +mount(ctx)
+    }
+    class CdrGuides {
+        +addGuide(axis,pos,unit)
+        +setGuideVisible(idx,v)
+        +guideList()
+        +mount(ctx)
+    }
+    class CdrPageSort {
+        +mount(ctx)
+    }
+    class CdrChrome {
+        +MENU_KEYS
+        +TOOL_SLOTS
+        +DOCKER_ALIASES
+        +menuSpecs(ctx)
+        +buildToolbox(ctx)
+        +mount(ctx)
+    }
+
+    SheetModel --> Snapshot : snapshot / restore
+    SheetModel --> HiddenDims : owns
+    SheetModel --> TableFormat : owns
+    SheetModel --> CellStyle : styles[r][c]
+    SheetModel --> EditorMeta : meta()
+    SheetModel --> EditorPage : page()
+    SheetModel --> EditorPatch : patch_ok / finish
+    AppInner --> SheetModel : edit / raw_edit
+    ProjectCodec --> AppInner : build_doc / open_from_doc
+    EditorCommands --> AppInner : lock + mutate
+    EditorCommands --> SheetModel : dispatch
+    XlTableStyle --> XlGeometry : visible geometry
+    XlBorderPaint --> XlGeometry : visible geometry
+    XlZoomWheel --> XlGeometry : visOffsets / visWidths
+    DrawState --> CdrChrome : mount(ctx)
+    DrawState --> CdrTable : mount(ctx) + single-source render
+    DrawState --> CdrTransformDocker : mount(ctx)
+    DrawState --> CdrGuides : mount(ctx)
+    DrawState --> CdrPageSort : mount(ctx)
+    CdrTable --> DrawState : ctx.snapshot / commitHistory
+    CdrGuides --> DrawState : ctx.userGuides / snapshot
+    CdrPageSort --> DrawState : ctx.reorderPage

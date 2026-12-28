@@ -498,3 +498,34 @@ body.cdr .cdr-chip,
 body.cdr .v41-swatch-btn,
 body.cdr .v54-pal-pick,
 body.cdr .v54-swatch-del { border-radius: 0 !important; }
+
+/* ---------- ⑦ V6.1 B-line: independent transform page, guides panel, table modal, page drag ---------- */
+body.cdr #v61-transform, body.cdr #v61-guides-panel { padding: 8px; }
+body.cdr .cdr-table-editor {
+  position: absolute; border: 2px solid var(--cdr-accent); border-radius: 2px;
+  background: var(--cdr-input-bg); color: var(--cdr-text); z-index: 9;
+}
+body.cdr .v61-guides-panel {
+  right: 270px; top: 96px; width: 270px; padding: 8px;
+  border: 1px solid var(--cdr-line); border-radius: 2px;
+  background: var(--cdr-panel-2); color: var(--cdr-text);
+  box-shadow: var(--shadow-2);
+}
+body.cdr .v61-guides-head { color: var(--cdr-text); }
+body.cdr .v61-guide-row { border-bottom: 1px solid var(--cdr-line); color: var(--cdr-text-dim); }
+body.cdr .v61-guide-pos { color: var(--cdr-text); }
+body.cdr .v61-tbl-backdrop { background: rgba(0, 0, 0, .55); }
+body.cdr .v61-tbl-modal {
+  border: 1px solid var(--cdr-line); border-radius: 2px;
+  background: var(--cdr-panel-2); color: var(--cdr-text);
+}
+body.cdr .v61-tbl-field { color: var(--cdr-text-dim); }
+body.cdr .v61-tbl-field .draw-sel, body.cdr .v61-tbl-field .draw-num,
+body.cdr .v61-guide-field .draw-sel, body.cdr .v61-guide-field .draw-num { width: 100%; min-width: 0; }
+body.cdr .v50-page-thumb[draggable="true"] { cursor: grab; }
+body.cdr .v50-page-thumb.is-dragging { opacity: .55; }
+body.cdr .v50-page-thumb.is-dragover {
+  border-color: var(--cdr-accent); box-shadow: inset 0 2px 0 var(--cdr-accent);
+}
+body.cdr #v61-transform input:disabled, body.cdr #v61-transform select:disabled,
+body.cdr #v61-transform button:disabled { opacity: .45; cursor: default; }

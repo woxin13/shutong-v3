@@ -86,6 +86,53 @@ fn parse_links(v: &Value) -> std::collections::HashMap<(usize, usize), crate::mo
     out
 }
 
+/// V6.1 E1: lenient parse of a hidden-dimension object (`{"rows":[..],"cols":[..]}`).
+/// Values are 1-based; deduplicated and sorted ascending, no dimension clamping here
+/// (done by `SheetModel::normalize_hidden` when the target sheet is known).
+fn parse_hidden(v: &Value) -> HiddenDims {
+    let mut out = HiddenDims::default();
+    let Some(obj) = v.as_object() else { return out };
+    let clean = |key: &str| -> Vec<u32> {
+        let mut list: Vec<u32> = obj.get(key)
+            .and_then(|x| x.as_array())
+            .map(|arr| arr.iter().filter_map(|x| x.as_u64())
+                .filter(|&n| n >= 1 && n <= u32::MAX as u64)
+                .map(|n| n as u32).collect())
+            .unwrap_or_default();
+        list.sort_unstable();
+        list.dedup();
+        list
+    };
+    out.rows = clean("rows");
+    out.cols = clean("cols");
+    out
+}
+
+/// V6.1 E2: lenient parse of table-style bands. Accepts both the serialized object form
+/// `{"range":[r0,c0,r1,c1],"style":id}` and a compact `[r0,c0,r1,c1,style]` array.
+fn parse_table_formats(v: &Value) -> Vec<TableFormat> {
+    let Some(arr) = v.as_array() else { return Vec::new() };
+    let mut out = Vec::new();
+    for item in arr {
+        let (range, style) = if let Some(obj) = item.as_object() {
+            let Some(r) = obj.get("range").and_then(|x| x.as_array()) else { continue };
+            if r.len() < 4 { continue; }
+            let Some(nums) = (0..4).map(|i| r[i].as_u64()).collect::<Option<Vec<u64>>>() else { continue };
+            let style = obj.get("style").and_then(|x| x.as_u64()).unwrap_or(0).min(11) as u32;
+            ([nums[0] as usize, nums[1] as usize, nums[2] as usize, nums[3] as usize], style)
+        } else if let Some(a) = item.as_array() {
+            if a.len() < 5 { continue; }
+            let Some(nums) = (0..4).map(|i| a[i].as_u64()).collect::<Option<Vec<u64>>>() else { continue };
+            let style = a[4].as_u64().unwrap_or(0).min(11) as u32;
+            ([nums[0] as usize, nums[1] as usize, nums[2] as usize, nums[3] as usize], style)
+        } else {
+            continue;
+        };
+        out.push(TableFormat { range, style });
+    }
+    out
+}
+
 fn sampling_json(inner: &AppInner) -> Value {
     let mut v = json!({ "n_trials": inner.params.n_trials, "seed": inner.params.seed });
     if inner.params.sampling_engine != "mc" {
@@ -218,6 +265,13 @@ pub fn build_doc(inner: &AppInner) -> Value {
                 if !s.charts.is_empty() { sv["charts"] = json!(s.charts); }
                 if s.protected { sv["protected"] = json!(true); }
                 if !s.sparklines.is_empty() { sv["sparklines"] = json!(s.sparklines); }
+                // V6.1 E1/E2: per-sheet hidden dims and table styles (only when non-empty).
+                if !s.hidden.rows.is_empty() || !s.hidden.cols.is_empty() {
+                    sv["hidden"] = json!(s.hidden);
+                }
+                if !s.table_formats.is_empty() {
+                    sv["table_formats"] = json!(s.table_formats);
+                }
                 let color = inner.workbook.colors.get(i).cloned().unwrap_or_default();
                 if !color.is_empty() { sv["color"] = json!(color); }
             }
@@ -226,31 +280,53 @@ pub fn build_doc(inner: &AppInner) -> Value {
         if let Some(obj) = doc.as_object_mut() {
             obj.insert("workbook".to_string(), json!({ "activeSheet": inner.workbook.active, "sheets": sheets }));
         }
-    } else if let Some(sm) = &inner.edit {
-        // Single-sheet path: only emit additive sheet annotation / V5.4 blocks when non-empty.
-        let has_ann = !sm.comments.is_empty() || !sm.links.is_empty() || !sm.col_widths.is_empty() || !sm.row_heights.is_empty();
-        let has_pivot = sm.pivot.is_some();
-        let has_charts = !sm.charts.is_empty();
-        let has_v60 = sm.protected || !sm.sparklines.is_empty();
-        if has_ann || has_pivot || has_charts || has_v60 {
+    } else {
+        // Single-sheet path: only emit additive sheet annotation / V5.4+ blocks when non-empty.
+        if let Some(sm) = &inner.edit {
+            let has_ann = !sm.comments.is_empty() || !sm.links.is_empty() || !sm.col_widths.is_empty() || !sm.row_heights.is_empty();
+            let has_pivot = sm.pivot.is_some();
+            let has_charts = !sm.charts.is_empty();
+            let has_v60 = sm.protected || !sm.sparklines.is_empty();
+            let has_v61 = !sm.hidden.rows.is_empty() || !sm.hidden.cols.is_empty() || !sm.table_formats.is_empty();
+            if has_ann || has_pivot || has_charts || has_v60 || has_v61 {
+                if let Some(obj) = doc.as_object_mut() {
+                    if has_ann {
+                        obj.insert("comments".to_string(), comments_json(&sm.comments));
+                        obj.insert("links".to_string(), links_json(&sm.links));
+                        obj.insert("col_widths".to_string(), json!(sm.col_widths));
+                        obj.insert("row_heights".to_string(), json!(sm.row_heights));
+                    }
+                    // V5.4 M5: single-sheet top-level `pivot` (only when a pivot config exists).
+                    if let Some(p) = &sm.pivot {
+                        obj.insert("pivot".to_string(), p.clone());
+                    }
+                    // V5.4 M6: single-sheet top-level `charts` (only when non-empty).
+                    if has_charts {
+                        obj.insert("charts".to_string(), json!(sm.charts));
+                    }
+                    // V6.0 E6/E7: single-sheet protection / sparklines (additive).
+                    if sm.protected { obj.insert("protected".to_string(), json!(true)); }
+                    if !sm.sparklines.is_empty() { obj.insert("sparklines".to_string(), json!(sm.sparklines)); }
+                    // V6.1 E1/E2: single-sheet hidden dims / table formats (additive).
+                    if !sm.hidden.rows.is_empty() || !sm.hidden.cols.is_empty() {
+                        obj.insert("hidden".to_string(), json!(sm.hidden));
+                    }
+                    if !sm.table_formats.is_empty() {
+                        obj.insert("table_formats".to_string(), json!(sm.table_formats));
+                    }
+                }
+            }
+        }
+    }
+    // V6.1 D-61-11: raw drawer persists its own hidden dims / table formats as
+    // top-level keys in both workbook and single-sheet project documents.
+    if let Some(rm) = &inner.raw_edit {
+        let has_raw_hidden = !rm.hidden.rows.is_empty() || !rm.hidden.cols.is_empty();
+        let has_raw_tf = !rm.table_formats.is_empty();
+        if has_raw_hidden || has_raw_tf {
             if let Some(obj) = doc.as_object_mut() {
-                if has_ann {
-                    obj.insert("comments".to_string(), comments_json(&sm.comments));
-                    obj.insert("links".to_string(), links_json(&sm.links));
-                    obj.insert("col_widths".to_string(), json!(sm.col_widths));
-                    obj.insert("row_heights".to_string(), json!(sm.row_heights));
-                }
-                // V5.4 M5: single-sheet top-level `pivot` (only when a pivot config exists).
-                if let Some(p) = &sm.pivot {
-                    obj.insert("pivot".to_string(), p.clone());
-                }
-                // V5.4 M6: single-sheet top-level `charts` (only when non-empty).
-                if has_charts {
-                    obj.insert("charts".to_string(), json!(sm.charts));
-                }
-                // V6.0 E6/E7: single-sheet protection / sparklines (additive).
-                if sm.protected { obj.insert("protected".to_string(), json!(true)); }
-                if !sm.sparklines.is_empty() { obj.insert("sparklines".to_string(), json!(sm.sparklines)); }
+                if has_raw_hidden { obj.insert("raw_hidden".to_string(), json!(rm.hidden)); }
+                if has_raw_tf { obj.insert("raw_table_formats".to_string(), json!(rm.table_formats)); }
             }
         }
     }
@@ -394,6 +470,14 @@ fn sheet_from_doc(v: &Value) -> Option<sheet::SheetModel> {
     if let Some(p) = v.get("protected").and_then(|x| x.as_bool()) { sm.protected = p; }
     if let Some(sp) = v.get("sparklines") {
         if let Ok(x) = serde_json::from_value::<Vec<crate::model::SheetSpark>>(sp.clone()) { sm.sparklines = x; }
+    }
+    // V6.1 E1/E2: hidden dimensions and table-style bands (lenient, clamped to sheet bounds).
+    if let Some(h) = v.get("hidden") {
+        let h = parse_hidden(h);
+        if let Ok(x) = sm.normalize_hidden(&h.rows, &h.cols) { sm.hidden = x; }
+    }
+    if let Some(tf) = v.get("table_formats") {
+        sm.table_formats = sm.normalize_table_formats(&parse_table_formats(tf));
     }
     Some(sm)
 }
@@ -686,6 +770,13 @@ pub fn open_from_doc(inner: &mut AppInner, doc: &Value, project_path: &str, data
     inner.pending_charts.clear();
     inner.pending_protected = false;
     inner.pending_sparklines.clear();
+    inner.pending_hidden = HiddenDims::default();
+    inner.pending_table_formats.clear();
+    inner.pending_raw_hidden = HiddenDims::default();
+    inner.pending_raw_table_formats.clear();
+    // V6.1 D-61-11: raw drawer keys are top-level in both workbook and single-sheet docs.
+    if let Some(h) = doc.get("raw_hidden") { inner.pending_raw_hidden = parse_hidden(h); }
+    if let Some(tf) = doc.get("raw_table_formats") { inner.pending_raw_table_formats = parse_table_formats(tf); }
     if doc.get("workbook").is_none() {
         if let Some(c) = doc.get("comments") { inner.pending_comments = parse_comments(c); }
         if let Some(l) = doc.get("links") { inner.pending_links = parse_links(l); }
@@ -709,10 +800,15 @@ pub fn open_from_doc(inner: &mut AppInner, doc: &Value, project_path: &str, data
         if let Some(sp) = doc.get("sparklines") {
             inner.pending_sparklines = serde_json::from_value::<Vec<crate::model::SheetSpark>>(sp.clone()).unwrap_or_default();
         }
+        // V6.1 E1/E2: result-drawer and raw-drawer hidden dims / table styles.
+        if let Some(h) = doc.get("hidden") { inner.pending_hidden = parse_hidden(h); }
+        if let Some(tf) = doc.get("table_formats") { inner.pending_table_formats = parse_table_formats(tf); }
         let pp = inner.pending_pivot.clone();
         let pc = inner.pending_charts.clone();
         let pprot = inner.pending_protected;
         let psp = inner.pending_sparklines.clone();
+        let ph = inner.pending_hidden.clone();
+        let ptf = inner.pending_table_formats.clone();
         if let Some(sm) = inner.edit.as_mut() {
             sm.comments.extend(inner.pending_comments.clone());
             sm.links.extend(inner.pending_links.clone());
@@ -722,6 +818,10 @@ pub fn open_from_doc(inner: &mut AppInner, doc: &Value, project_path: &str, data
             if !pc.is_empty() { sm.charts = pc; }
             if pprot { sm.protected = true; }
             if !psp.is_empty() { sm.sparklines = psp; }
+            if !ph.rows.is_empty() || !ph.cols.is_empty() {
+                if let Ok(x) = sm.normalize_hidden(&ph.rows, &ph.cols) { sm.hidden = x; }
+            }
+            if !ptf.is_empty() { sm.table_formats = sm.normalize_table_formats(&ptf); }
         }
     }
     inner.result_sheet_passthrough = match doc.get("result_sheet") {

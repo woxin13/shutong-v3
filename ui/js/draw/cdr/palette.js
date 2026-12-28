@@ -7,6 +7,22 @@ import { hidePopover } from './chrome.js';
 export function applyPaletteColorV2(ctx, hex, target = 'fill') {
   const color = hex === undefined || hex === null ? null : String(hex);
   const mode = target === 'none' ? 'fill' : (target === 'stroke' ? 'stroke' : 'fill');
+  // V6.1 D1: on a table object, left click paints selected cell fill, right click cell border color.
+  const one = ctx.selection && ctx.selection.length === 1 ? ctx.selection[0] : null;
+  if (one && one.type === 'table' && ctx.tableOps) {
+    const t = one.table || {};
+    if (!ctx.tableSelection) ctx.tableSelection = { r0: 0, c0: 0, r1: (t.rows || 1) - 1, c1: (t.cols || 1) - 1 };
+    if (mode === 'stroke') {
+      ctx.styleRef.stroke = color || 'none';
+      ctx.tableOps.setCellStyle(null, null, { borderColor: color || 'none' });
+    } else {
+      ctx.styleRef.fill = color || 'none';
+      ctx.styleRef.fillOn = !!color;
+      ctx.tableOps.setCellStyle(null, null, { fill: color || 'none' });
+    }
+    ctx.updateColorChips();
+    return { fill: ctx.styleRef.fill, stroke: ctx.styleRef.stroke };
+  }
   const before = ctx.snapshot();
   if (mode === 'stroke') {
     ctx.styleRef.stroke = color || 'none';

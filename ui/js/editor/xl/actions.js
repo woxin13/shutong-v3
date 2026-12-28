@@ -15,6 +15,8 @@ import { SAFE_FONTS } from './grid_v6.js';
 import {
   zoomPanel, openXlInfo, formatSelectionSummary,
 } from './chrome.js';
+import { openTableStyleGallery } from './tablestyle.js';
+import { fitZoom } from './zoom_wheel.js';
 import {
   openDedupModal, openHideMenu, openProtectModal, openSparkModal, sparkContextMenu,
   openSelectionPane,
@@ -37,6 +39,7 @@ export const PROTECTED_DISABLED_ACTS = new Set([
   'comment', 'comment_new', 'comment_edit', 'comment_delete', 'link', 'link_delete', 'name_define',
   'format_cells', 'row_height', 'col_width', 'hide_rows', 'hide_cols', 'unhide_rows', 'unhide_cols',
   'auto_fit', 'dimensions_reset', 'pivot_create', 'split_text',
+  'table_style', 'table_style_clear', 'border_paint', 'border_paint_erase',
 ]);
 
 const NUMFMT_BY_ACT = {
@@ -88,13 +91,34 @@ export function makeActions(ctx = {}) {
     toast(t('xl.zoom_applied'), 'info');
   });
   const doZoomFit = guard(() => {
-    const st = get();
     const gridEl = ctx.gridEl;
     if (!gridEl || !ctx.totalVisibleWidth) return;
-    const z = clamp(Math.round((gridEl.clientWidth / Math.max(60, ctx.totalVisibleWidth())) * 100) / 100, 0.1, 4);
+    const w = ctx.totalVisibleWidth();
+    const h = ctx.totalVisibleHeight ? ctx.totalVisibleHeight() : gridEl.clientHeight;
+    const z = fitZoom(gridEl, w, h);
     ctx.setZoom(z);
-    toast(t('xl.zoom_applied'), 'info');
-    void st;
+    toast(t('xl.zoom_fit_status'), 'info');
+  });
+  const doTableStyleGallery = guard((el) => {
+    const st = get();
+    const anchor = el || ctx.activeAnchor || document.body;
+    const tf = st.tableFormats || [];
+    const nr = st.nr || { r0: 1, c0: 1, r1: 1, c1: 1 };
+    const current = (() => {
+      for (let i = tf.length - 1; i >= 0; i--) {
+        const rg = tf[i] && tf[i].range;
+        if (!rg || rg.length < 4) continue;
+        const r0 = Math.min(rg[0], rg[2]), r1 = Math.max(rg[0], rg[2]);
+        const c0 = Math.min(rg[1], rg[3]), c1 = Math.max(rg[1], rg[3]);
+        if (nr.r0 - 1 >= r0 && nr.r0 - 1 <= r1 && nr.c0 - 1 >= c0 && nr.c0 - 1 <= c1) return Number(tf[i].style);
+      }
+      return null;
+    })();
+    return openTableStyleGallery(anchor, {
+      currentStyle: current,
+      onPreview: (id) => ctx.previewTableStyle?.(id),
+      onApply: (id) => ctx.applyTableStyle?.(id),
+    });
   });
   const doHide = guard((axis, unhide) => {
     const st = get();
@@ -397,6 +421,12 @@ export function makeActions(ctx = {}) {
       if (sp) doSparkRemove(sp); else toast(t('xl.chart_none'), 'warn');
     }),
 
+    /* ---- V6.1 E2 table styles & E3 border paint ---- */
+    'table_style': doTableStyleGallery,
+    'table_style_clear': guard(() => ctx.applyTableStyle?.(null)),
+    'border_paint': guard(() => ctx.setBorderPaint?.('draw')),
+    'border_paint_erase': guard(() => ctx.setBorderPaint?.('erase')),
+
     /* ---- E8/E9 cell formatting ---- */
     'underline': guard(() => apply({ underline: !activeSt().underline })),
     'wrap': guard(() => {
@@ -549,6 +579,10 @@ export function makeActions(ctx = {}) {
     'print_width': guard(() => printOpt({ scale: Math.max(10, Math.min(400, Number(get().printOpts?.scale || 100))) }, 'xl.scale_applied')),
     'print_height': guard(() => printOpt({ scale: Math.max(10, Math.min(400, Number(get().printOpts?.scale || 100))) }, 'xl.scale_applied')),
     'print_gridlines': guard(() => printOpt({ gridlines: !get().printOpts?.gridlines }, 'xl.scale_applied')),
+    'print_hidden_rows': guard(() => {
+      const on = !get().printOpts?.printHidden;
+      printOpt({ printHidden: on }, on ? 'xl.print_hidden_on' : 'xl.print_hidden_off');
+    }),
     'print_titles': guard(() => printOpt({ titles: !get().printOpts?.titles }, 'xl.scale_applied')),
     'repeat_rows': guard(() => printOpt({ repeatRows: !get().printOpts?.repeatRows }, 'xl.repeat_rows_hint')),
     'print_now': guard(() => { ctx.printPreview?.(); toast(t('xl.print_now_hint'), 'info'); }),

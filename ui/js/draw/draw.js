@@ -19,6 +19,10 @@ import * as CdrPageBg from './cdr/page_bg.js';
 import * as CdrMetrics from './cdr/metrics.js';
 import * as CdrCopyProps from './cdr/copy_props.js';
 import * as CdrTools from './cdr/tools_small.js';
+import * as CdrTable from './cdr/table.js';
+import * as CdrTransformDocker from './cdr/transform_docker.js';
+import * as CdrGuides from './cdr/guides.js';
+import * as CdrPageSort from './cdr/page_sort.js';
 
 // V5.2 M3: W/H/PAPER_BG are the active page's geometry (dynamic per page).
 const DEFAULT_W = 1600;
@@ -230,6 +234,9 @@ let cdrCtx = null;
 let editingText = null;
 let editBefore = null;
 let editIsNew = false;
+// V6.1 D1: independent cell-text session (does not alter global text Enter semantics).
+let editingTableCell = null;
+let tableSelection = null;
 let styleSnap = null;
 let clearArmed = false;
 let clearTimer = null;
@@ -309,7 +316,11 @@ function restoreSnapshot(str) {
     layers = Array.isArray(d.layers) && d.layers.length ? d.layers : defaultLayers();
     activeLayer = d.activeLayer || layers[0].id;
     nextGroup = Number(d.nextGroup) || 1;
-    userGuides = Array.isArray(d.userGuides) ? d.userGuides.filter((g) => g && (g.axis === 'x' || g.axis === 'y') && Number.isFinite(Number(g.pos))).map((g) => ({ axis: g.axis, pos: Number(g.pos) })) : [];
+    // V6.1 D3: preserve optional `visible` flag through undo/redo snapshots.
+    userGuides = Array.isArray(d.userGuides) ? d.userGuides.filter((g) => g && (g.axis === 'x' || g.axis === 'y') && Number.isFinite(Number(g.pos))).map((g) => ({
+      axis: g.axis, pos: Number(g.pos),
+      ...(g.visible === undefined ? {} : { visible: g.visible !== false }),
+    })) : [];
     showRulers = d.showRulers !== false;
   }
   if (Array.isArray(d.pages) && d.pages.length) {
@@ -326,6 +337,7 @@ function restoreSnapshot(str) {
   renderPageBar();
   renderPageThumbs();
   syncPageSetupInputs();
+  if (cdrCtx && cdrCtx.refreshGuideList) cdrCtx.refreshGuideList();
 }
 function commitHistory(before) {
   if (!before || before === snapshot()) return;
@@ -429,6 +441,12 @@ function scaleShapeToBox(sh, ob, nb) {
       sh.cx = mx(sh.cx); sh.cy = my(sh.cy); sh.rx *= sx; sh.ry *= sy; break;
     case 'text':
       sh.x = mx(sh.x); sh.y = my(sh.y); sh.size = Math.max(6, Math.round((Number(sh.size) || 26) * Math.max(sx, sy))); break;
+    case 'table':
+      sh.x = mx(sh.x); sh.y = my(sh.y); sh.w *= sx; sh.h *= sy;
+      if (sh.table && Array.isArray(sh.table.colWidths)) sh.table.colWidths = sh.table.colWidths.map((v) => v * sx);
+      if (sh.table && Array.isArray(sh.table.rowHeights)) sh.table.rowHeights = sh.table.rowHeights.map((v) => v * sy);
+      if (sh.table) { sh.table.width = (sh.table.width || 0) * sx; sh.table.height = (sh.table.height || 0) * sy; }
+      break;
     default: // rect/roundrect/diamond/triangle/image/polygon/star
       sh.x = mx(sh.x); sh.y = my(sh.y); sh.w *= sx; sh.h *= sy;
   }
@@ -617,7 +635,7 @@ function boxOf(sh) {
       return { x: x0 - pad, y: y0 - pad, w: Math.abs(sh.x2 - sh.x1) + pad * 2, h: Math.abs(sh.y2 - sh.y1) + pad * 2 };
     }
     case 'rect': case 'roundrect': case 'diamond': case 'triangle': case 'image':
-    case 'polygon': case 'star': case 'chart': case 'textOnPath':
+    case 'polygon': case 'star': case 'chart': case 'textOnPath': case 'table':
       return geomBox(sh);
     case 'ellipse':
       return geomBox(sh);
@@ -1042,6 +1060,7 @@ function insertTextOnPath(text = '', pathSpec = null) {
 }
 function doBoolean(kind) {
   const items = editableSelection();
+  if (items.some((s) => s.type === 'table')) { flash(t('cdr.table_bool_reject'), true); return null; }
   if (items.length < 2) { flash(t('draw.boolean_need_two'), true); return null; }
   const ordered = shapes.filter((s) => items.includes(s));
   const res = booleanOp(kind, ordered[0], ordered[1]);
@@ -1441,7 +1460,7 @@ function geomOf(sh) {
     case 'ellipse': return { cx: sh.cx, cy: sh.cy, rx: sh.rx, ry: sh.ry };
     case 'text': return { x: sh.x, y: sh.y };
     case 'image': case 'rect': case 'roundrect': case 'diamond': case 'triangle':
-    case 'polygon': case 'star': case 'chart': case 'textOnPath': return { x: sh.x, y: sh.y, w: sh.w, h: sh.h };
+    case 'polygon': case 'star': case 'chart': case 'textOnPath': case 'table': return { x: sh.x, y: sh.y, w: sh.w, h: sh.h };
     default: return {};
   }
 }
@@ -1457,13 +1476,13 @@ function setGeom(sh, g, dx = 0, dy = 0) {
     case 'ellipse': sh.cx = g.cx + dx; sh.cy = g.cy + dy; sh.rx = g.rx; sh.ry = g.ry; break;
     case 'text': sh.x = g.x + dx; sh.y = g.y + dy; break;
     case 'rect': case 'roundrect': case 'diamond': case 'triangle': case 'image':
-    case 'polygon': case 'star': case 'chart': case 'textOnPath':
+    case 'polygon': case 'star': case 'chart': case 'textOnPath': case 'table':
       sh.x = g.x + dx; sh.y = g.y + dy; sh.w = g.w; sh.h = g.h; break;
     default: break;
   }
 }
 function normalizeShape(sh) {
-  if (['rect', 'roundrect', 'diamond', 'triangle', 'image', 'polygon', 'star', 'chart', 'textOnPath'].includes(sh.type)) {
+  if (['rect', 'roundrect', 'diamond', 'triangle', 'image', 'polygon', 'star', 'chart', 'textOnPath', 'table'].includes(sh.type)) {
     if (sh.w < 0) { sh.x += sh.w; sh.w = -sh.w; }
     if (sh.h < 0) { sh.y += sh.h; sh.h = -sh.h; }
     if (sh.w < 1) sh.w = 1;
@@ -1473,6 +1492,7 @@ function normalizeShape(sh) {
   }
 }
 function validShape(sh) {
+  if (sh.type === 'table') return CdrTable.validTable(sh);
   if (sh.type === 'path') return (sh.points || []).length >= 2;
   if (sh.type === 'line' || sh.type === 'arrow' || sh.type === 'darrow') return Math.hypot(sh.x2 - sh.x1, sh.y2 - sh.y1) >= 3;
   if (sh.type === 'ellipse') return Math.abs(sh.rx) >= 2.5 && Math.abs(sh.ry) >= 2.5;
@@ -1731,6 +1751,12 @@ function drawShape(c, sh, hideText = false, transparent = true, noFilter = false
     c.restore();
     return;
   }
+  // V6.1 D1: table objects share cdr/table.js single-source layout with SVG.
+  if (T === 'table') {
+    CdrTable.renderCanvas(c, sh, cdrCtx);
+    c.restore();
+    return;
+  }
   if (T === 'path') {
     const fillPath = sh.closed && doFill;
     if (sh.nodes && sh.nodes.length && pathFromNodes(c, sh)) {
@@ -1909,6 +1935,24 @@ function drawOverlay(c, opts) {
     const m = opts.marquee;
     c.save(); c.fillStyle = 'rgba(37,99,235,.10)'; c.strokeStyle = ACCENT; c.lineWidth = 1.4; c.setLineDash([6, 4]);
     c.fillRect(m.x, m.y, m.w, m.h); c.strokeRect(m.x, m.y, m.w, m.h); c.restore();
+  }
+  // V6.1 D1: highlight the active table cell range (overlay only, never exported).
+  if (tableSelection && sel.length === 1 && sel[0] && sel[0].type === 'table' && !editingTableCell) {
+    const sh = sel[0], t = sh.table || {};
+    const xs = [sh.x], ys = [sh.y];
+    for (const w of (t.colWidths || [])) xs.push(xs[xs.length - 1] + w);
+    for (const hh of (t.rowHeights || [])) ys.push(ys[ys.length - 1] + hh);
+    const r0 = clamp(Math.min(tableSelection.r0, tableSelection.r1), 0, (t.rows || 1) - 1);
+    const r1 = clamp(Math.max(tableSelection.r0, tableSelection.r1), 0, (t.rows || 1) - 1);
+    const c0 = clamp(Math.min(tableSelection.c0, tableSelection.c1), 0, (t.cols || 1) - 1);
+    const c1 = clamp(Math.max(tableSelection.c0, tableSelection.c1), 0, (t.cols || 1) - 1);
+    if (xs[c0] !== undefined && xs[c1 + 1] !== undefined && ys[r0] !== undefined && ys[r1 + 1] !== undefined) {
+      c.save(); applyCanvasTransform(c, sh);
+      c.fillStyle = 'rgba(37,99,235,.12)'; c.strokeStyle = ACCENT; c.lineWidth = 2; c.setLineDash([]);
+      const rx = xs[c0], ry = ys[r0], rw = xs[c1 + 1] - xs[c0], rh = ys[r1 + 1] - ys[r0];
+      c.fillRect(rx, ry, rw, rh); c.strokeRect(rx, ry, rw, rh);
+      c.restore();
+    }
   }
   // V6.0 D8: live freehand / polyline draft path
   if (action && (action.type === 'freehand' || action.type === 'polyline') && action.pts && action.pts.length) {
@@ -2109,7 +2153,7 @@ function zoomAt(z, clientX, clientY) {
 }
 
 /* ------------------------------------------------------------------ status / tips */
-const TOOLS = ['select', 'pen', 'line', 'arrow', 'darrow', 'rect', 'roundrect', 'ellipse', 'diamond', 'triangle', 'polygon', 'star', 'text', 'node', 'eyedropper', 'painter'];
+const TOOLS = ['select', 'pen', 'line', 'arrow', 'darrow', 'rect', 'roundrect', 'ellipse', 'diamond', 'triangle', 'polygon', 'star', 'text', 'node', 'eyedropper', 'painter', 'table'];
 const TOOL_KEYS = {
   select: 'draw.tool_select', pen: 'draw.tool_pen', line: 'draw.tool_line', arrow: 'draw.tool_arrow', darrow: 'draw.tool_darrow',
   rect: 'draw.tool_rect', roundrect: 'draw.tool_roundrect', ellipse: 'draw.tool_ellipse', diamond: 'draw.tool_diamond', triangle: 'draw.tool_triangle',
@@ -2250,6 +2294,7 @@ function snapMoveDelta(box, dx0, dy0, exclude, opts = {}) {
   // V5.4 M3: static user guides become snap targets (reported with kind 'userguide' in `guides`).
   if (snapCfg.guides) {
     for (const g of userGuides) {
+      if (g.visible === false) continue;
       const pos = Number(g && g.pos);
       if (!Number.isFinite(pos)) continue;
       if (g.axis === 'x') xs.push({ p: pos, kind: 'userguide' });
@@ -2293,6 +2338,7 @@ function snapMoveDelta(box, dx0, dy0, exclude, opts = {}) {
   if (snapCfg.guides) {
     const ugTol = clamp(4 / Math.max(0.25, viewScale), 3, 8);
     for (const g of userGuides) {
+      if (g.visible === false) continue;
       if (g.axis === 'x') {
         for (const off of [0, box.w / 2, box.w]) {
           const diff = g.pos - (box.x + off + dx0);
@@ -2336,6 +2382,8 @@ function buildTools() {
   CdrChrome.buildToolbox(cdrCtx);
 }
 function setTool(name) {
+  if (editingTableCell) CdrTable.commitCellEdit(true, cdrCtx);
+  if (name !== 'table') CdrTable.closeInsertTable();
   if (penSession && name !== 'pen') finishPenPath(false);
   if (CdrCopyProps.getCopyPropsMode()) {
     CdrCopyProps.resetMode();
@@ -2362,8 +2410,11 @@ function setTool(name) {
   updatePanels();
   updateStatus();
   redraw();
+  // V6.1 D1: activating the table tool opens the insert-table dialog.
+  if (name === 'table') CdrTable.openInsertTable(cdrCtx);
 }
 function enterNodeMode(sh) {
+  if (sh && sh.type === 'table') { flash(t('cdr.table_node_reject'), true); return; }
   ensureNodes(sh);
   nodeMode = { shape: sh, index: 0, handle: 'node' };
   selection = [sh];
@@ -2565,6 +2616,7 @@ editor.addEventListener('blur', () => { if (editingText) commitTextEdit(false); 
 
 /* ------------------------------------------------------------------ edit commands */
 function doUndo() {
+  if (editingTableCell) CdrTable.commitCellEdit(true, cdrCtx);
   if (editingText) commitTextEdit(false);
   if (!undoStack.length) return;
   redoStack.push(snapshot());
@@ -2572,6 +2624,7 @@ function doUndo() {
   selection = []; guides = []; redraw(); updatePanels();
 }
 function doRedo() {
+  if (editingTableCell) CdrTable.commitCellEdit(true, cdrCtx);
   if (editingText) commitTextEdit(false);
   if (!redoStack.length) return;
   undoStack.push(snapshot());
@@ -2579,6 +2632,7 @@ function doRedo() {
   selection = []; guides = []; redraw(); updatePanels();
 }
 function deleteSelection() {
+  if (editingTableCell) CdrTable.commitCellEdit(true, cdrCtx);
   if (editingText) commitTextEdit(false);
   const items = editableSelection();
   if (!items.length) return;
@@ -2830,6 +2884,8 @@ function startPointerAction(e, p) {
     else { CdrCopyProps.resetMode(); canvas.style.cursor = 'crosshair'; }
     return;
   }
+  // V6.1 D1: table cell range selection (table tool only).
+  if (CdrTable.pointerDown(cdrCtx, e, p)) return;
   // V6.0 D8: 7 new toolbox tools.
   if (CdrTools.startSmallTool(cdrCtx, e, p)) return;
   // V4.1 R5: eyedropper samples canvas pixels; Shift+click sets outline color.
@@ -2999,6 +3055,7 @@ function onPointerMove(e) {
   const p = toLogical(e);
   cursorPt = p;
   qs('#st-coord').textContent = `${Math.round(p.x)}, ${Math.round(p.y)}`;
+  if (CdrTable.pointerMove(cdrCtx, e, p)) return;
   if (CdrTools.moveSmallTool(cdrCtx, e, p)) return;
   if (!action) {
     if (tool === 'select' && !editingText) {
@@ -3190,6 +3247,7 @@ function applyResize(p, e) {
 }
 function endPointer(e) {
   if (!action) { hideSizeTip(); return; }
+  if (CdrTable.pointerUp(cdrCtx, e)) return;
   if (CdrTools.isSmallAction(action.type)) {
     CdrTools.endSmallTool(cdrCtx, e);
     hideSizeTip();
@@ -3264,6 +3322,7 @@ function endPointer(e) {
 }
 canvas.addEventListener('pointerdown', (e) => {
   if (e.button !== 0) return;
+  if (editingTableCell) CdrTable.commitCellEdit(false, cdrCtx);
   if (editingText) commitTextEdit(false);
   const p = toLogical(e);
   try { canvas.setPointerCapture(e.pointerId); } catch { /* ignore */ }
@@ -3285,6 +3344,7 @@ canvas.addEventListener('dblclick', (e) => {
   // V5.2 M1: double-click finishes the pen path as an open path.
   if (penSession) { finishPenPath(false); return; }
   if (removeGuideAt(p)) return;
+  if (CdrTable.beginCellEdit(cdrCtx, p)) return;
   const hit = [...shapes].reverse().find((s) => s.type === 'text' && hitShape(s, p.x, p.y));
   if (hit) { selection = [hit]; startTextEdit(hit, false); }
 });
@@ -3757,6 +3817,7 @@ function projectJson() {
   }, null, 1);
 }
 async function saveProject() {
+  if (editingTableCell) CdrTable.commitCellEdit(false, cdrCtx);
   if (editingText) commitTextEdit(false);
   try {
     const r = await call('save_draw_project', { path: null, content: projectJson() });
@@ -3764,6 +3825,7 @@ async function saveProject() {
   } catch (e) { flash((e && e.message) || String(e), true); }
 }
 async function openProject() {
+  if (editingTableCell) CdrTable.commitCellEdit(false, cdrCtx);
   if (editingText) commitTextEdit(false);
   try {
     const r = await call('open_draw_project', { path: null });
@@ -3970,6 +4032,18 @@ function buildSvg(grid, transparent, arg3 = null, arg4 = null) {
         parts.push(`<image x="${f(b.x - img.pad)}" y="${f(b.y - img.pad)}" width="${f(b.w + 2 * img.pad)}" height="${f(b.h + 2 * img.pad)}" href="${img.url}" preserveAspectRatio="none"${opAttr}${tf}/>`);
         continue;
       }
+    }
+    // V6.1 D1: table SVG uses the same tableLayout()/cellPaintSpec() as Canvas.
+    if (sh.type === 'table') {
+      let tfilter = '';
+      const tshd = shadowOf(sh);
+      if (tshd) {
+        const tsid = svgDefId('s', index, token);
+        defs.push(`<filter id="${tsid}" x="-50%" y="-50%" width="200%" height="200%"><feDropShadow dx="${f(tshd.offsetX)}" dy="${f(tshd.offsetY)}" stdDeviation="${f(tshd.stdDeviation)}" flood-color="${tshd.color}" flood-opacity="${f(tshd.opacity)}"/></filter>`);
+        tfilter = ` filter="url(#${tsid})"`;
+      }
+      parts.push(CdrTable.renderSvg(sh, cdrCtx, { opAttr, tf, filterAttr: tfilter }));
+      continue;
     }
     // DR2 / V4.2 V2: linear & radial gradients share gradientStops()/geometry with Canvas.
     const rg = radialGradientGeom(sh);
@@ -4420,6 +4494,7 @@ function paintRulers() {
     c.globalAlpha = 1;
     c.fillStyle = '#0ea5e9';
     for (const g of (showGuides ? userGuides : [])) {
+      if (g.visible === false) continue;
       if ((horiz && g.axis !== 'x') || (!horiz && g.axis !== 'y')) continue;
       const p = g.pos * viewScale - scroll;
       if (p < -4 || p > size + 4) continue;
@@ -4437,6 +4512,7 @@ function drawUserGuides(c) {
   c.save();
   c.strokeStyle = '#0ea5e9'; c.lineWidth = 1; c.setLineDash([6, 4]);
   for (const g of userGuides) {
+    if (g.visible === false) continue;
     c.beginPath();
     if (g.axis === 'x') { c.moveTo(g.pos, 0); c.lineTo(g.pos, H); }
     else { c.moveTo(0, g.pos); c.lineTo(W, g.pos); }
@@ -4448,6 +4524,7 @@ function guideHitTest(p) {
   const tol = clamp(5 / Math.max(0.25, viewScale), 3, 8);
   for (let i = userGuides.length - 1; i >= 0; i--) {
     const g = userGuides[i];
+    if (g.visible === false) continue;
     if (g.axis === 'x' && Math.abs(p.x - g.pos) <= tol) return g;
     if (g.axis === 'y' && Math.abs(p.y - g.pos) <= tol) return g;
   }
@@ -4556,7 +4633,7 @@ function syncPropertyBar() {
   if (!extra && bar) { extra = h('span', { class: 'v44-context-extra' }); bar.appendChild(extra); }
   const ctx = propertyContextKey();
   if (extra) { extra.textContent = ctx.labelKey ? t(ctx.labelKey) : ''; extra.hidden = !ctx.labelKey; }
-  if (cdrCtx) CdrChrome.syncPropertyBarState(cdrCtx);
+  if (cdrCtx) { CdrChrome.syncPropertyBarState(cdrCtx); CdrTransformDocker.sync(cdrCtx); }
 }
 function propertyContextKey() {
   const sh = editableSelection().length === 1 ? editableSelection()[0] : null;
@@ -4922,6 +4999,8 @@ function renderPageThumbs() {
       x.drawImage(renderPageThumbCanvas(p), 0, 0, 160, 100);
     } catch { /* ignore thumbnail failures */ }
     host.appendChild(h('button', { class: `v50-page-thumb ${i === activePage ? 'is-on' : ''}`, type: 'button',
+      draggable: pages.length > 1 ? 'true' : null, dataset: { index: String(i) },
+      title: t('cdr.page_drag_hint'),
       onclick: () => switchPage(i) }, cv, h('span', {}, p.name)));
   });
 }
@@ -5832,9 +5911,43 @@ cdrCtx = {
   openCopyProps: () => CdrCopyProps.openCopyProps(cdrCtx),
   toggleGrid: () => { gridOn = !gridOn; qs('#grid-toggle').checked = gridOn; redraw(); },
   toggleSnap: () => { snapOn = !snapOn; qs('#snap-toggle').checked = snapOn; },
+  // V6.1 B-line ctx additions (all document state stays in draw.js)
+  get docUnit() { return doc.unit; },
+  set docUnit(v) { doc.unit = ['px', 'mm', 'in'].includes(v) ? v : 'px'; },
+  unitToPx: UNIT_TO_PX, unitFactor, toUnit, fromUnit,
+  fontStack, transformAttr, applyTransformField, applyPropertyField,
+  get editingTableCell() { return editingTableCell; },
+  set editingTableCell(v) { editingTableCell = v; },
+  get tableSelection() { return tableSelection; },
+  set tableSelection(v) { tableSelection = v; },
+  get userGuidesRef() { return userGuides; },
+  get pagesRef() { return pages; },
+  syncPageFromState, renderPageBar, renderPageThumbs, reorderPage, paintRulers, setSnapCfg,
+  insertTable: (opts) => CdrTable.insertTable(opts, cdrCtx),
+  openInsertTable: () => CdrTable.openInsertTable(cdrCtx),
+  closeInsertTable: () => CdrTable.closeInsertTable(),
+  commitCellEdit: (cancel = false) => CdrTable.commitCellEdit(cancel, cdrCtx),
+  tableOps: CdrTable.tableOps,
+  tableLayout: (sh) => CdrTable.tableLayout(sh),
+  effectiveCellStyle: (sh, r, c) => CdrTable.effectiveCellStyle(sh, r, c),
+  cellGeometry: (sh, r, c) => CdrTable.cellGeometry(sh, r, c),
+  hitTableCell: (sh, x, y) => CdrTable.hitTableCell(sh, x, y),
+  renderTableCanvas: (c, sh) => CdrTable.renderCanvas(c, sh, cdrCtx),
+  renderTableSvg: (sh, opts) => CdrTable.renderSvg(sh, cdrCtx, opts),
+  addGuide: (axis, pos, unit) => CdrGuides.addGuide(axis, pos, unit, cdrCtx),
+  setGuideVisible: (idx, v) => CdrGuides.setGuideVisible(idx, v, cdrCtx),
+  guideList: () => CdrGuides.guideList(cdrCtx),
+  openGuidesPanel: () => CdrGuides.openGuidesPanel(cdrCtx),
+  refreshGuideList: () => CdrGuides.refreshGuideList(cdrCtx),
+  openTransformDocker: () => switchDocker('transform'),
+  transformDockerFields: () => CdrTransformDocker.fields(cdrCtx),
 };
 
 CdrChrome.mount(cdrCtx);
+CdrTable.mount(cdrCtx);
+CdrTransformDocker.mount(cdrCtx);
+CdrGuides.mount(cdrCtx);
+CdrPageSort.mount(cdrCtx);
 CdrPalette.bindPaletteEvents(cdrCtx);
 CdrXform.mount(cdrCtx);
 CdrObjMgr.mount(cdrCtx);
@@ -6056,4 +6169,28 @@ window.__draw = {
   cropTo: (rect) => CdrTools.cropTo(cdrCtx, rect),
   applyPercentTransform: (copy = false) => CdrXform.applyPercentTransform(cdrCtx, copy),
   normalizeBgGrad: CdrPageBg.normalizeBgGrad,
+  // V6.1 B-line debug hooks (purely additive)
+  insertTable: (opts = {}) => CdrTable.insertTable(opts, cdrCtx),
+  openInsertTable: () => CdrTable.openInsertTable(cdrCtx),
+  get closeInsertTable() { return CdrTable.closeInsertTable; },
+  get tableObjects() {
+    return shapes.filter((s) => s.type === 'table').map((s) => ({
+      name: s.name, x: s.x, y: s.y, w: s.w, h: s.h, layerId: s.layerId || 'l1',
+      table: CdrTable.normalizeTable(s.table),
+    }));
+  },
+  tableOps: CdrTable.tableOps,
+  tableLayout: (sh) => CdrTable.tableLayout(sh),
+  hitTableCell: (sh, x, y) => CdrTable.hitTableCell(sh, x, y),
+  effectiveCellStyle: (sh, r, c) => CdrTable.effectiveCellStyle(sh, r, c),
+  get editingTableCell() { return editingTableCell ? { ...editingTableCell } : null; },
+  get tableSelection() { return tableSelection ? { ...tableSelection } : null; },
+  set tableSelection(v) { tableSelection = v && typeof v === 'object' ? { ...v } : null; },
+  openTransformDocker: () => switchDocker('transform'),
+  get transformDocker() { return CdrTransformDocker.fields(cdrCtx); },
+  addGuide: (axis, pos, unit) => CdrGuides.addGuide(axis, pos, unit, cdrCtx),
+  setGuideVisible: (idx, v) => CdrGuides.setGuideVisible(idx, v, cdrCtx),
+  guideList: () => CdrGuides.guideList(cdrCtx),
+  openGuidesPanel: () => CdrGuides.openGuidesPanel(cdrCtx),
+  reorderPages: (from, to) => reorderPage(from, to),
 };

@@ -789,6 +789,25 @@ pub struct SheetSpark {
     pub markers: bool,
 }
 
+/// V6.1 E1: 1-based hidden row / column indices (deduplicated, ascending).
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub struct HiddenDims {
+    #[serde(default)]
+    pub rows: Vec<u32>,
+    #[serde(default)]
+    pub cols: Vec<u32>,
+}
+
+/// V6.1 E2: one table-style band over a 0-based inclusive `[r0, c0, r1, c1]` rectangle.
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub struct TableFormat {
+    #[serde(default)]
+    pub range: [usize; 4],
+    /// Preset id `0..=11` (Light / Medium / Dark, 4 each).
+    #[serde(default)]
+    pub style: u32,
+}
+
 /// One entry of the "recent projects" list (derived fields are not persisted).
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct RecentProject {
@@ -883,6 +902,9 @@ pub struct CellStyle {
     /// Border line style: `solid` | `dashed` | `dotted`.
     #[serde(default)]
     pub border_style: String,
+    /// V6.1 E3: border width in pt (`0.0` = default 1pt; effective range `0.5..=4.0`).
+    #[serde(default)]
+    pub border_width: f32,
     // V6.0 E8 / E9: typography and layout extras (all serde-default for V1.4 compat).
     #[serde(default)]
     pub wrap: bool,
@@ -1007,6 +1029,12 @@ pub struct EditorMeta {
     /// V6.0 E7: inline sparklines for the active sheet (additive).
     #[serde(default)]
     pub sparklines: Vec<SheetSpark>,
+    /// V6.1 E1: hidden rows / columns (1-based, additive).
+    #[serde(default)]
+    pub hidden: HiddenDims,
+    /// V6.1 E2: table-style bands (additive).
+    #[serde(default)]
+    pub table_formats: Vec<TableFormat>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -1060,6 +1088,12 @@ pub struct EditorPage {
     /// V6.0 E7: inline sparklines for this sheet (additive).
     #[serde(default)]
     pub sparklines: Vec<SheetSpark>,
+    /// V6.1 E1: hidden rows / columns (1-based, additive).
+    #[serde(default)]
+    pub hidden: HiddenDims,
+    /// V6.1 E2: table-style bands (additive).
+    #[serde(default)]
+    pub table_formats: Vec<TableFormat>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -1127,6 +1161,12 @@ pub struct EditorPatch {
     /// V6.0 E1: number of duplicate rows removed by the last `remove_duplicates` call.
     #[serde(default)]
     pub duplicates_removed: u32,
+    /// V6.1 E1: hidden rows / columns echoed on every patch (additive).
+    #[serde(default)]
+    pub hidden: HiddenDims,
+    /// V6.1 E2: table-style bands echoed on every patch (additive).
+    #[serde(default)]
+    pub table_formats: Vec<TableFormat>,
 }
 
 /// V5.1: read-only workbook shell view returned by the sheet_* commands.

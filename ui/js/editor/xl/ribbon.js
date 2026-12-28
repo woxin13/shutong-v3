@@ -23,6 +23,8 @@ export const ACT_LABELS = {
   numfmt: 'editor.numfmt', 'numfmt-ccy': 'xl.act_numfmt_ccy', 'numfmt-percent': 'xl.act_numfmt_percent',
   'numfmt-thousands': 'xl.act_numfmt_thousands', 'numfmt-dec-inc': 'xl.act_numfmt_dec_inc', 'numfmt-dec-dec': 'xl.act_numfmt_dec_dec',
   cf: 'editor.cf', style_gallery: 'editor.style_gallery',
+  table_style: 'xl.act_table_style', table_style_clear: 'xl.act_table_style_clear',
+  border_paint: 'xl.border_paint', border_paint_erase: 'xl.border_paint_erase',
   insert_row: 'editor.insert_row', delete_row: 'editor.delete_row',
   insert_col: 'editor.insert_col', delete_col: 'editor.delete_col', format_cells: 'xl.act_format_cells',
   row_height: 'xl.act_row_height', col_width: 'xl.act_col_width',
@@ -38,7 +40,8 @@ export const ACT_LABELS = {
   zoom_100: 'xl.act_zoom_100', zoom_sel: 'xl.act_zoom_sel', zoom_fit: 'xl.act_zoom_fit',
   zoom_panel: 'xl.act_zoom_panel', zoom_pick: 'xl.zoom_title', zoom_apply: 'common.ok',
   print_preview: 'editor.print_preview', print_now: 'xl.act_print_now',
-  print_gridlines: 'xl.act_print_gridlines', print_titles: 'xl.act_print_titles', repeat_rows: 'xl.act_repeat_rows',
+  print_gridlines: 'xl.act_print_gridlines', print_hidden_rows: 'xl.act_print_hidden_rows',
+  print_titles: 'xl.act_print_titles', repeat_rows: 'xl.act_repeat_rows',
   print_width: 'xl.act_print_width', print_height: 'xl.act_print_height',
   page_margins: 'xl.act_page_margins', page_orient: 'xl.act_page_orient', page_size: 'xl.act_page_size',
   margin_normal: 'xl.act_margin_normal', margin_narrow: 'xl.act_margin_narrow', margin_wide: 'xl.act_margin_wide',
@@ -98,6 +101,7 @@ export const RIBBON_TABS = [
     ], rawNote: 'editor.raw_text' },
     { labelKey: 'xl.grp_styles', controls: [
       { act: 'cf' }, { act: 'style_gallery' },
+      { act: 'table_style' }, { act: 'table_style_clear' },
       { act: 'valid', editorOnly: true }, { act: 'validation', rawOnly: true },
     ] },
     { labelKey: 'xl.grp_cells', controls: [
@@ -128,7 +132,8 @@ export const RIBBON_TABS = [
     { labelKey: 'xl.grp_paper', controls: [{ act: 'paper_a4' }, { act: 'paper_letter' }, { act: 'paper_a3' }] },
     { labelKey: 'xl.grp_scale_fit', controls: [{ act: 'print_width' }, { act: 'print_height' }] },
     { labelKey: 'xl.grp_sheet_options', controls: [
-      { act: 'grid' }, { act: 'print_gridlines' }, { act: 'print_titles' }, { act: 'repeat_rows' },
+      { act: 'grid' }, { act: 'print_gridlines' }, { act: 'print_hidden_rows' },
+      { act: 'print_titles' }, { act: 'repeat_rows' },
     ] },
     { labelKey: 'xl.grp_print', controls: [
       { act: 'print_preview' }, { act: 'print_now' }, { act: 'export_workbook', editorOnly: true },

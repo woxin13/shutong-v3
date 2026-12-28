@@ -226,6 +226,11 @@ pub fn run(guismoke: bool) {
             cmd::editor_sheet_protect,
             cmd::editor_spark_add,
             cmd::editor_spark_remove,
+            // V6.1 Excel capabilities (E1 / E2 / E3)
+            cmd::editor_hidden_set,
+            cmd::raw_hidden_set,
+            cmd::editor_table_style_set,
+            cmd::raw_table_style_set,
         ]);
 
     if let Err(e) = builder.run(tauri::generate_context!()) {

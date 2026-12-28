@@ -1191,16 +1191,24 @@ pub fn editor_set(state: State<'_, AppState>, row: u32, col: u32, text: String) 
 pub fn editor_undo(state: State<'_, AppState>) -> AppResult<EditorPatch> {
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
     ensure_editable(&g)?;
-    let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
-    Ok(sm.undo())
+    let pt = {
+        let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
+        sm.undo()
+    };
+    sync_active_sheet(&mut g);
+    Ok(pt)
 }
 
 #[tauri::command(rename_all = "snake_case")]
 pub fn editor_redo(state: State<'_, AppState>) -> AppResult<EditorPatch> {
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
     ensure_editable(&g)?;
-    let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
-    Ok(sm.redo())
+    let pt = {
+        let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
+        sm.redo()
+    };
+    sync_active_sheet(&mut g);
+    Ok(pt)
 }
 
 fn rc1(v: u32) -> usize {
@@ -1402,11 +1410,22 @@ pub fn editor_format_painter(state: State<'_, AppState>, src: Vec<u32>, dst: Vec
     )
 }
 
+/// V6.1 E3: convert the optional `width` argument (pt) into `CellStyle.border_width`.
+/// `None` / `<= 0` maps to `0.0` (default 1pt, V6.0-equivalent rendering); positive
+/// values clamp to `0.5..=4.0`.
+fn border_width_arg(width: Option<f64>) -> f32 {
+    match width {
+        Some(w) if w.is_finite() && w > 0.0 => (w as f32).clamp(0.5, 4.0),
+        _ => 0.0,
+    }
+}
+
 #[tauri::command(rename_all = "snake_case")]
 pub fn editor_border(
     state: State<'_, AppState>,
     r0: u32, c0: u32, r1: u32, c1: u32,
     edges: String, color: String, style: String,
+    width: Option<f64>,
 ) -> AppResult<EditorPatch> {
     if !matches!(edges.as_str(), "none" | "outer" | "all" | "top" | "bottom" | "left" | "right") {
         return Err(AppError::validation("不支持的边框预设"));
@@ -1417,7 +1436,44 @@ pub fn editor_border(
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
     ensure_editable(&g)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
-    Ok(sm.style_border(rc1(r0), rc1(c0), rc1(r1), rc1(c1), &edges, &color, &style))
+    Ok(sm.style_border(rc1(r0), rc1(c0), rc1(r1), rc1(c1), &edges, &color, &style, border_width_arg(width)))
+}
+
+/// V6.1 E1: persist hidden rows / columns (1-based) for the active result sheet.
+#[tauri::command(rename_all = "snake_case")]
+pub fn editor_hidden_set(
+    state: State<'_, AppState>,
+    rows: Vec<u32>,
+    cols: Vec<u32>,
+) -> AppResult<EditorPatch> {
+    let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
+    let pt = {
+        let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
+        sm.set_hidden(&rows, &cols)?
+    };
+    sync_active_sheet(&mut g);
+    Ok(pt)
+}
+
+/// V6.1 E2: apply (`Some(0..=11)`) or clear (`None`) a table-style band (1-based rect).
+#[tauri::command(rename_all = "snake_case")]
+pub fn editor_table_style_set(
+    state: State<'_, AppState>,
+    r0: u32, c0: u32, r1: u32, c1: u32,
+    style: Option<u32>,
+) -> AppResult<EditorPatch> {
+    if r0 == 0 || c0 == 0 || r1 == 0 || c1 == 0 {
+        return Err(AppError::validation("行列从 1 开始"));
+    }
+    let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g)?;
+    let pt = {
+        let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
+        sm.set_table_style(rc1(r0), rc1(c0), rc1(r1), rc1(c1), style)?
+    };
+    sync_active_sheet(&mut g);
+    Ok(pt)
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -1832,6 +1888,17 @@ pub fn raw_open(state: State<'_, AppState>) -> AppResult<EditorMeta> {
         }
         g.raw_edit = Some(sheet::SheetModel::from_raw(cols, &rows));
     }
+    // V6.1 E1/E2: apply raw-drawer hidden dims / table styles staged by `open_from_doc`.
+    let rh = g.pending_raw_hidden.clone();
+    let rtf = g.pending_raw_table_formats.clone();
+    if !rh.rows.is_empty() || !rh.cols.is_empty() || !rtf.is_empty() {
+        if let Some(sm) = g.raw_edit.as_mut() {
+            if let Ok(h) = sm.normalize_hidden(&rh.rows, &rh.cols) { sm.hidden = h; }
+            sm.table_formats = sm.normalize_table_formats(&rtf);
+        }
+        g.pending_raw_hidden = HiddenDims::default();
+        g.pending_raw_table_formats.clear();
+    }
     let cfg = g.settings.editor.clone();
     let sm = g.raw_edit.as_ref().ok_or_else(|| AppError::internal("原始数据编辑副本创建失败"))?;
     let ncol = sm.n_cols();
@@ -2027,6 +2094,7 @@ pub fn raw_border(
     state: State<'_, AppState>,
     r0: u32, c0: u32, r1: u32, c1: u32,
     edges: String, color: String, style: String,
+    width: Option<f64>,
 ) -> AppResult<EditorPatch> {
     if r0 == 0 || c0 == 0 || r1 == 0 || c1 == 0 {
         return Err(AppError::validation("行列从 1 开始"));
@@ -2039,7 +2107,34 @@ pub fn raw_border(
     }
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
     let sm = g.raw_edit.as_mut().ok_or_else(|| AppError::state("原始数据编辑副本未打开"))?;
-    Ok(sm.style_border(rc1(r0), rc1(c0), rc1(r1), rc1(c1), &edges, &color, &style))
+    Ok(sm.style_border(rc1(r0), rc1(c0), rc1(r1), rc1(c1), &edges, &color, &style, border_width_arg(width)))
+}
+
+/// V6.1 E1: persist hidden rows / columns (1-based) for the raw-data drawer.
+#[tauri::command(rename_all = "snake_case")]
+pub fn raw_hidden_set(
+    state: State<'_, AppState>,
+    rows: Vec<u32>,
+    cols: Vec<u32>,
+) -> AppResult<EditorPatch> {
+    let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    let sm = g.raw_edit.as_mut().ok_or_else(|| AppError::state("原始数据编辑副本未打开"))?;
+    sm.set_hidden(&rows, &cols)
+}
+
+/// V6.1 E2: apply (`Some(0..=11)`) or clear (`None`) a table-style band on the raw drawer.
+#[tauri::command(rename_all = "snake_case")]
+pub fn raw_table_style_set(
+    state: State<'_, AppState>,
+    r0: u32, c0: u32, r1: u32, c1: u32,
+    style: Option<u32>,
+) -> AppResult<EditorPatch> {
+    if r0 == 0 || c0 == 0 || r1 == 0 || c1 == 0 {
+        return Err(AppError::validation("行列从 1 开始"));
+    }
+    let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    let sm = g.raw_edit.as_mut().ok_or_else(|| AppError::state("原始数据编辑副本未打开"))?;
+    sm.set_table_style(rc1(r0), rc1(c0), rc1(r1), rc1(c1), style)
 }
 
 #[tauri::command(rename_all = "snake_case")]

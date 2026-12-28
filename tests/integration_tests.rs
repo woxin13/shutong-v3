@@ -392,7 +392,7 @@ fn v39_raw_style_border_validation_freeze_patch_echo() {
     assert!(p.ok);
     assert_eq!(p.undo_depth, 1);
     assert!(sm.page(0, 10).rows[0].styles[0].bold);
-    let p = sm.style_border(0, 0, 2, 2, "outer", "#334155", "solid");
+    let p = sm.style_border(0, 0, 2, 2, "outer", "#334155", "solid", 0.0);
     assert!(p.ok);
     let p = sm.validation_add(ValidationRule {
         range: [0, 1, 2, 1], kind: "list".into(), items: vec!["甲".into(), "乙".into(), "丙".into()],
@@ -1248,7 +1248,7 @@ fn v60_sheet_protect_guard_all_write_paths_and_readonly() {
         cmd::editor_undo(v60_s(&st)),
         cmd::editor_redo(v60_s(&st)),
         cmd::editor_style(v60_s(&st), 1, 1, 1, 1, json!({"bold": true})),
-        cmd::editor_border(v60_s(&st), 1, 1, 1, 1, "all".into(), "#000000".into(), "solid".into()),
+        cmd::editor_border(v60_s(&st), 1, 1, 1, 1, "all".into(), "#000000".into(), "solid".into(), None),
         cmd::editor_merge(v60_s(&st), 1, 1, 2, 2, false),
         cmd::editor_format_painter(v60_s(&st), vec![1, 1, 1, 1], vec![2, 2, 2, 2]),
         cmd::editor_fill(v60_s(&st), vec![1, 1, 1, 1], vec![2, 2, 2, 2], None),
@@ -1269,6 +1269,8 @@ fn v60_sheet_protect_guard_all_write_paths_and_readonly() {
         cmd::editor_chart_remove(v60_s(&st), 1),
         cmd::editor_spark_add(v60_s(&st), 1, 3, "A1:A2".into(), "line".into(), "#FF0000".into(), None),
         cmd::editor_spark_remove(v60_s(&st), 1),
+        cmd::editor_hidden_set(v60_s(&st), vec![1], vec![]),
+        cmd::editor_table_style_set(v60_s(&st), 1, 1, 2, 2, Some(3)),
     ];
     assert_eq!(cmd::editor_pivot_set(v60_s(&st), Some(json!({"rows": ["k"]}))).unwrap_err().message, "工作表受保护");
     assert!(writes.len() >= 12);
@@ -1499,4 +1501,248 @@ fn v60_remap_after_dim_change_covers_cf_validations_charts() {
     assert!(p.ok);
     let g = st.inner.lock().unwrap();
     assert_eq!(g.edit.as_ref().unwrap().merges[0], [3, 2, 4, 3]);
+}
+
+// ---------------------------------------------------------------------------
+// V6.1 A-line backend: hidden dims, table styles, border width, persistence.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn v61_hidden_dims_persist_remap_and_guard() {
+    let (st, dir, csv) = v60_setup("v61_hidden", &[
+        vec!["a", "b", "c"], vec!["1", "2", "3"], vec!["4", "5", "6"],
+        vec!["7", "8", "9"], vec!["0", "0", "0"],
+    ]);
+    // v52_sheet pads 4 blank rows → 9 rows × 6 cols; 99 clamps to 9.
+    let p = cmd::editor_hidden_set(v60_s(&st), vec![3, 1, 3, 99], vec![2, 2]).unwrap();
+    assert!(p.ok);
+    assert_eq!(p.hidden.rows, vec![1, 3, 9]);
+    assert_eq!(p.hidden.cols, vec![2]);
+    // At least one visible row / column must survive.
+    assert_eq!(
+        cmd::editor_hidden_set(v60_s(&st), (1..=9).collect::<Vec<u32>>(), vec![]).unwrap_err().message,
+        "至少保留 1 可见行/列"
+    );
+    assert_eq!(
+        cmd::editor_hidden_set(v60_s(&st), vec![], (1..=6).collect::<Vec<u32>>()).unwrap_err().message,
+        "至少保留 1 可见行/列"
+    );
+    // Raw drawer has its own hidden state.
+    let m = cmd::raw_open(v60_s(&st)).unwrap();
+    assert!(m.hidden.rows.is_empty());
+    let rp = cmd::raw_hidden_set(v60_s(&st), vec![2, 2], vec![3, 3]).unwrap();
+    assert_eq!(rp.hidden.rows, vec![2]);
+    assert_eq!(rp.hidden.cols, vec![3]);
+    assert_eq!(
+        cmd::raw_hidden_set(v60_s(&st), (1..=600).collect::<Vec<u32>>(), vec![]).unwrap_err().message,
+        "至少保留 1 可见行/列"
+    );
+    // Row / column insertion shifts hidden indices consistently.
+    let _ = cmd::editor_insert_rows(v60_s(&st), 2, 1).unwrap();
+    let _ = cmd::editor_insert_cols(v60_s(&st), 2, 1).unwrap();
+    {
+        let g = st.inner.lock().unwrap();
+        let sm = g.edit.as_ref().unwrap();
+        assert_eq!(sm.hidden.rows, vec![1, 4, 10]);
+        assert_eq!(sm.hidden.cols, vec![3]);
+    }
+    // Deleting a hidden row removes it; one undo restores the exact hidden set.
+    let _ = cmd::editor_delete_rows(v60_s(&st), 4, 1).unwrap();
+    assert_eq!(st.inner.lock().unwrap().edit.as_ref().unwrap().hidden.rows, vec![1, 9]);
+    let p = cmd::editor_undo(v60_s(&st)).unwrap();
+    assert_eq!(p.hidden.rows, vec![1, 4, 10]);
+    assert_eq!(p.hidden.cols, vec![3]);
+    // .stproj round-trip restores both drawers.
+    let path = dir.join("v61_hidden.stproj");
+    {
+        let mut g = st.inner.lock().unwrap();
+        project::save_project(&mut g, &path).unwrap();
+    }
+    let doc = project::read_doc(&path).unwrap();
+    assert_eq!(doc["workbook"]["sheets"][0]["hidden"]["rows"], json!([1, 4, 10]));
+    assert_eq!(doc["workbook"]["sheets"][0]["hidden"]["cols"], json!([3]));
+    assert_eq!(doc["raw_hidden"], json!({"rows": [2], "cols": [3]}));
+    let mut inner2 = new_inner(&dir);
+    assert!(project::open_from_doc(&mut inner2, &doc, path.to_str().unwrap(), &csv).unwrap().ok);
+    let st2 = v60_state(inner2, &dir);
+    let meta = cmd::editor_open(v60_s(&st2)).unwrap();
+    assert_eq!(meta.hidden.rows, vec![1, 4, 10]);
+    assert_eq!(meta.hidden.cols, vec![3]);
+    let rmeta = cmd::raw_open(v60_s(&st2)).unwrap();
+    assert_eq!(rmeta.hidden.rows, vec![2]);
+    assert_eq!(rmeta.hidden.cols, vec![3]);
+}
+
+#[test]
+fn v61_table_style_cascade_preservation_and_undo() {
+    let (st, dir, csv) = v60_setup("v61_ts", &[
+        vec!["a", "b", "c"], vec!["1", "2", "3"], vec!["4", "5", "6"],
+    ]);
+    cmd::editor_merge(v60_s(&st), 1, 1, 2, 1, false).unwrap();
+    cmd::editor_style(v60_s(&st), 2, 2, 3, 2, json!({"bold": true, "numfmt": "0.00"})).unwrap();
+    cmd::editor_cf_add(v60_s(&st), "databar".into(), 2, 2, 3, 2, None, None, None, None, None).unwrap();
+    assert_eq!(
+        cmd::editor_table_style_set(v60_s(&st), 2, 2, 3, 3, Some(12)).unwrap_err().message,
+        "表格样式不存在"
+    );
+    assert_eq!(
+        cmd::editor_table_style_set(v60_s(&st), 1, 1, 2, 1, Some(3)).unwrap_err().message,
+        "表格样式不能与合并单元格相交"
+    );
+    let p = cmd::editor_table_style_set(v60_s(&st), 2, 2, 3, 3, Some(1)).unwrap();
+    assert_eq!(p.table_formats.len(), 1);
+    assert_eq!(p.table_formats[0].range, [1, 1, 2, 2]);
+    assert_eq!(p.table_formats[0].style, 1);
+    // Explicit styles / numfmt / CF rules are untouched by table styles.
+    {
+        let g = st.inner.lock().unwrap();
+        let sm = g.edit.as_ref().unwrap();
+        assert!(sm.styles[1][1].bold);
+        assert_eq!(sm.styles[1][1].numfmt, "0.00");
+        assert_eq!(sm.cf_rules.len(), 1);
+    }
+    // Re-applying on the same region replaces instead of stacking.
+    let p = cmd::editor_table_style_set(v60_s(&st), 2, 2, 3, 3, Some(5)).unwrap();
+    assert_eq!(p.table_formats.len(), 1);
+    assert_eq!(p.table_formats[0].style, 5);
+    let p = cmd::editor_table_style_set(v60_s(&st), 2, 2, 3, 3, None).unwrap();
+    assert!(p.table_formats.is_empty());
+    let p = cmd::editor_undo(v60_s(&st)).unwrap();
+    assert_eq!(p.table_formats.len(), 1);
+    assert_eq!(p.table_formats[0].style, 5);
+    // Raw drawer mirrors the same contract.
+    let _ = cmd::raw_open(v60_s(&st)).unwrap();
+    let rp = cmd::raw_table_style_set(v60_s(&st), 1, 1, 2, 2, Some(7)).unwrap();
+    assert_eq!(rp.table_formats[0].range, [0, 0, 1, 1]);
+    let rp = cmd::raw_table_style_set(v60_s(&st), 1, 1, 2, 3, Some(8)).unwrap();
+    assert_eq!(rp.table_formats.len(), 1);
+    assert_eq!(rp.table_formats[0].style, 8);
+    assert!(cmd::raw_undo(v60_s(&st)).unwrap().table_formats[0].style == 7);
+    // .stproj round-trip on both drawers.
+    let _ = cmd::editor_page(v60_s(&st), None, None).unwrap();
+    let path = dir.join("v61_ts.stproj");
+    {
+        let mut g = st.inner.lock().unwrap();
+        project::save_project(&mut g, &path).unwrap();
+    }
+    let doc = project::read_doc(&path).unwrap();
+    assert_eq!(doc["workbook"]["sheets"][0]["table_formats"][0]["style"], json!(5));
+    assert_eq!(doc["workbook"]["sheets"][0]["styles"][1][1]["numfmt"], json!("0.00"));
+    assert_eq!(doc["raw_table_formats"][0]["style"], json!(7));
+    let mut inner2 = new_inner(&dir);
+    assert!(project::open_from_doc(&mut inner2, &doc, path.to_str().unwrap(), &csv).unwrap().ok);
+    let st2 = v60_state(inner2, &dir);
+    assert_eq!(cmd::editor_open(v60_s(&st2)).unwrap().table_formats[0].style, 5);
+    assert_eq!(cmd::raw_open(v60_s(&st2)).unwrap().table_formats[0].style, 7);
+}
+
+#[test]
+fn v61_border_width_and_legacy_border_compat() {
+    let (st, dir, csv) = v60_setup("v61_border", &[
+        vec!["a", "b"], vec!["1", "2"], vec!["3", "4"],
+    ]);
+    // Legacy 7-argument call (width omitted) → border_width == 0.0 (default 1pt).
+    let p = cmd::editor_border(v60_s(&st), 1, 1, 2, 2, "all".into(), "#123456".into(), "solid".into(), None).unwrap();
+    assert!(p.ok);
+    {
+        let g = st.inner.lock().unwrap();
+        let st0 = &g.edit.as_ref().unwrap().styles[0][0];
+        assert_eq!(st0.borders, [true; 4]);
+        assert_eq!(st0.border_color, "#123456");
+        assert_eq!(st0.border_width, 0.0);
+    }
+    let _ = cmd::editor_border(v60_s(&st), 1, 1, 2, 2, "all".into(), "#123456".into(), "solid".into(), Some(99.0)).unwrap();
+    assert_eq!(st.inner.lock().unwrap().edit.as_ref().unwrap().styles[0][0].border_width, 4.0);
+    let _ = cmd::editor_border(v60_s(&st), 1, 1, 2, 2, "all".into(), "#123456".into(), "solid".into(), Some(0.1)).unwrap();
+    assert_eq!(st.inner.lock().unwrap().edit.as_ref().unwrap().styles[0][0].border_width, 0.5);
+    // DEF-03: illegal border colours fall back to #334155, keeping width semantics.
+    let _ = cmd::editor_border(v60_s(&st), 2, 1, 2, 1, "all".into(), "not-a-color".into(), "solid".into(), Some(1.5)).unwrap();
+    {
+        let g = st.inner.lock().unwrap();
+        let st1 = &g.edit.as_ref().unwrap().styles[1][0];
+        assert_eq!(st1.border_color, "#334155");
+        assert_eq!(st1.border_width, 1.5);
+    }
+    // Raw drawer mirrors the width semantics and keeps its style whitelist.
+    let _ = cmd::raw_open(v60_s(&st)).unwrap();
+    let _ = cmd::raw_border(v60_s(&st), 1, 1, 1, 1, "outer".into(), "#ABCDEF".into(), "dotted".into(), None).unwrap();
+    assert_eq!(st.inner.lock().unwrap().raw_edit.as_ref().unwrap().styles[0][0].border_width, 0.0);
+    let _ = cmd::raw_border(v60_s(&st), 1, 1, 1, 1, "outer".into(), "#ABCDEF".into(), "dotted".into(), Some(2.5)).unwrap();
+    assert_eq!(st.inner.lock().unwrap().raw_edit.as_ref().unwrap().styles[0][0].border_width, 2.5);
+    let _ = cmd::raw_border(v60_s(&st), 2, 1, 2, 1, "all".into(), "#12ZZ34".into(), "solid".into(), None).unwrap();
+    assert_eq!(st.inner.lock().unwrap().raw_edit.as_ref().unwrap().styles[1][0].border_color, "#334155");
+    assert!(cmd::raw_style(v60_s(&st), 1, 1, 1, 1, json!({"numfmt": "0.00"})).is_err());
+    assert!(cmd::raw_style(v60_s(&st), 1, 1, 1, 1, json!({"font": "宋体"})).is_err());
+    // .stproj preserves both border_color and border_width.
+    let _ = cmd::editor_page(v60_s(&st), None, None).unwrap();
+    let path = dir.join("v61_border.stproj");
+    {
+        let mut g = st.inner.lock().unwrap();
+        project::save_project(&mut g, &path).unwrap();
+    }
+    let doc = project::read_doc(&path).unwrap();
+    let st0 = &doc["workbook"]["sheets"][0]["styles"][0][0];
+    assert_eq!(st0["border_color"], json!("#123456"));
+    assert_eq!(st0["border_width"], json!(0.5));
+    let mut inner2 = new_inner(&dir);
+    assert!(project::open_from_doc(&mut inner2, &doc, path.to_str().unwrap(), &csv).unwrap().ok);
+    assert_eq!(inner2.workbook.sheets[0].styles[0][0].border_width, 0.5);
+    assert_eq!(inner2.workbook.sheets[0].styles[0][0].border_color, "#123456");
+}
+
+#[test]
+fn v61_stproj_optional_keys_v14_compat_and_remap_ranges() {
+    let (st, dir, csv) = v60_setup("v61_proj", &[
+        vec!["a", "b", "c"], vec!["1", "2", "3"], vec!["4", "5", "6"],
+        vec!["7", "8", "9"], vec!["0", "0", "0"],
+    ]);
+    let _ = cmd::editor_hidden_set(v60_s(&st), vec![2], vec![3]).unwrap();
+    let _ = cmd::editor_table_style_set(v60_s(&st), 2, 1, 4, 3, Some(9)).unwrap();
+    let _ = cmd::raw_open(v60_s(&st)).unwrap();
+    let _ = cmd::raw_hidden_set(v60_s(&st), vec![5], vec![2]).unwrap();
+    let _ = cmd::raw_table_style_set(v60_s(&st), 1, 1, 3, 3, Some(2)).unwrap();
+    let path = dir.join("v61_proj.stproj");
+    {
+        let mut g = st.inner.lock().unwrap();
+        project::save_project(&mut g, &path).unwrap();
+    }
+    let doc = project::read_doc(&path).unwrap();
+    assert_eq!(doc["workbook"]["sheets"][0]["hidden"], json!({"rows": [2], "cols": [3]}));
+    assert_eq!(doc["workbook"]["sheets"][0]["table_formats"][0]["style"], json!(9));
+    assert_eq!(doc["raw_hidden"], json!({"rows": [5], "cols": [2]}));
+    assert_eq!(doc["raw_table_formats"][0]["style"], json!(2));
+    let mut inner2 = new_inner(&dir);
+    assert!(project::open_from_doc(&mut inner2, &doc, path.to_str().unwrap(), &csv).unwrap().ok);
+    assert_eq!(inner2.workbook.sheets[0].hidden.rows, vec![2]);
+    assert_eq!(inner2.workbook.sheets[0].table_formats[0].range, [1, 0, 3, 2]);
+    assert_eq!(inner2.pending_raw_hidden.rows, vec![5]);
+    assert_eq!(inner2.pending_raw_table_formats.len(), 1);
+    let st2 = v60_state(inner2, &dir);
+    assert_eq!(cmd::editor_open(v60_s(&st2)).unwrap().hidden.cols, vec![3]);
+    assert_eq!(cmd::raw_open(v60_s(&st2)).unwrap().hidden.rows, vec![5]);
+    assert_eq!(cmd::raw_open(v60_s(&st2)).unwrap().table_formats[0].style, 2);
+    // Remap hidden indices and table-style ranges together on row insert/delete.
+    let p = cmd::editor_insert_rows(v60_s(&st2), 2, 1).unwrap();
+    assert_eq!(p.hidden.rows, vec![3]);
+    assert_eq!(p.hidden.cols, vec![3]);
+    assert_eq!(p.table_formats[0].range, [2, 0, 4, 2]);
+    let p = cmd::editor_delete_rows(v60_s(&st2), 2, 4).unwrap();
+    assert!(p.hidden.rows.is_empty());
+    assert!(p.table_formats.is_empty());
+    // Legacy V1.4 project without any V6.1 keys loads cleanly.
+    let mut legacy = doc.clone();
+    if let Some(obj) = legacy["workbook"]["sheets"][0].as_object_mut() {
+        obj.remove("hidden");
+        obj.remove("table_formats");
+    }
+    if let Some(obj) = legacy.as_object_mut() {
+        obj.remove("raw_hidden");
+        obj.remove("raw_table_formats");
+    }
+    let mut inner3 = new_inner(&dir);
+    assert!(project::open_from_doc(&mut inner3, &legacy, path.to_str().unwrap(), &csv).unwrap().ok);
+    assert!(inner3.workbook.sheets[0].hidden.rows.is_empty());
+    assert!(inner3.workbook.sheets[0].table_formats.is_empty());
+    assert!(inner3.pending_raw_hidden.rows.is_empty());
+    assert!(inner3.pending_raw_table_formats.is_empty());
 }

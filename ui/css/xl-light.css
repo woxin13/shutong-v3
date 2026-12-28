@@ -300,3 +300,167 @@
 .xl-checks label{display:flex;align-items:center;gap:5px;font:400 12px/1.5 var(--font-ui);color:var(--xl-cell-fg);cursor:pointer}
 .xl-err{color:var(--xl-error);font:400 11.5px/1.4 var(--font-ui);min-height:16px}
 .xl-zoom-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:4px}
+
+/* ===== V6.1 E1–E4 Excel 增量（圆角 ≤3px、无 backdrop-filter） ===== */
+.editor-drawer .v61-ts-pop{padding:8px;display:flex;flex-direction:column;gap:8px}
+.editor-drawer .v61-ts-title{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font:600 12px/1.4 var(--font-ui);color:var(--xl-title)}
+.editor-drawer .v61-ts-gallery{display:flex;flex-direction:column;gap:6px}
+.editor-drawer .v61-ts-family{display:flex;flex-direction:column;gap:4px}
+.editor-drawer .v61-ts-family__label{font-size:10.5px;line-height:14px}
+.editor-drawer .v61-ts-item{height:38px;padding:2px;border:1px solid var(--xl-head-line);border-radius:2px;background:var(--xl-cell-bg);color:var(--xl-cell-fg);cursor:pointer;display:flex;flex-direction:column;gap:1px;overflow:hidden}
+.editor-drawer .v61-ts-item:hover,.editor-drawer .v61-ts-item.is-on{border-color:var(--xl-select);box-shadow:0 0 0 1px var(--xl-select)}
+.editor-drawer .v61-ts-swatch{display:flex;flex-direction:column;width:100%;gap:1px;flex:1;min-height:0}
+.editor-drawer .v61-ts-head{height:10px;font:400 9px/10px var(--font-ui);text-align:right;padding:0 3px}
+.editor-drawer .v61-ts-band{height:5px;border-radius:0}
+.editor-drawer .v61-ts-item__label{font:400 10px/12px var(--font-ui);color:var(--xl-group-label);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.editor-drawer .v61-ts-clear{width:100%;height:24px;justify-content:center}
+.editor-drawer .v61-ts-filter{pointer-events:none}
+.editor-drawer #v61-border-width{width:62px;height:24px;border:1px solid var(--xl-input-line);border-radius:2px;background:var(--xl-input-bg);color:var(--xl-cell-fg);font:400 11.5px/1 var(--font-ui)}
+.editor-drawer .v61-border-mode{height:26px;border:1px solid var(--xl-input-line);border-radius:2px;background:var(--xl-ribbon);color:var(--xl-icon);font:400 11.5px/1 var(--font-ui);cursor:pointer}
+.editor-drawer .v61-border-mode:hover{border-color:var(--xl-select);background:var(--xl-btn-hover)}
+.editor-drawer .v61-border-mode.is-on{border-color:var(--xl-select);background:var(--xl-head-active);color:var(--xl-head-active-fg)}
+.editor-drawer .v61-paint-rect{position:absolute;z-index:8;border:2px dashed var(--xl-select);background:var(--xl-select-shade);pointer-events:none;border-radius:0}
+.editor-drawer .v61-paint-rect[hidden]{display:none}
+.editor-drawer .editor-grid.v61-border-paint-on .eg-cell{cursor:crosshair}
+.editor-drawer .v61-paint-status{color:var(--xl-accent);font-weight:600}
+
+/* ===== V6.1 精修：Excel 抽屉浮层统一浅色 Office 365 外观 =====
+   openPopover/openModal 挂于 #layers（.editor-drawer--xl 的后续兄弟节点），
+   故同时覆盖 `.editor-drawer .popover` 与 `.editor-drawer--xl ~ .popover/.modal`；
+   仅当 Excel 抽屉打开时生效，不影响主壳深色弹层。 */
+.editor-drawer--xl ~ .popover,
+.editor-drawer--xl ~ .modal,
+.editor-drawer .popover,
+.editor-drawer .modal{
+  --bg-canvas:#FFFFFF;--bg-base:#F3F2F1;--bg-side:#F3F2F1;
+  --bg-elev-1:#FFFFFF;--bg-elev-2:#FFFFFF;--bg-glass:#FFFFFF;
+  --stroke-1:#E1DFDD;--stroke-2:#E1DFDD;--stroke-focus:#107C41;
+  --text-1:#1F1F1F;--text-2:#444746;--text-3:#666666;--text-on-accent:#FFFFFF;
+  --accent-teal:#107C41;--accent-sky:#107C41;--accent-indigo:#107C41;
+  --r-xs:2px;--r-sm:2px;--r-md:2px;--r-lg:2px;--r-xl:2px;
+  --shadow-2:0 4px 16px rgba(0,0,0,.18);--shadow-3:0 4px 16px rgba(0,0,0,.18);
+  --xl-select:#107C41;--xl-head-active:#D3E3D4;--xl-head-active-fg:#0F6B3D;
+}
+.editor-drawer--xl ~ .popover,
+.editor-drawer .popover{
+  background:#FFFFFF;color:#1F1F1F;border:1px solid #E1DFDD;border-radius:2px;
+  box-shadow:0 4px 16px rgba(0,0,0,.18);padding:8px;backdrop-filter:none;
+}
+.editor-drawer--xl ~ .modal .modal__card,
+.editor-drawer .modal .modal__card{
+  background:#FFFFFF;color:#1F1F1F;border:1px solid #E1DFDD;border-radius:2px;
+  box-shadow:0 4px 16px rgba(0,0,0,.18);backdrop-filter:none;
+}
+.editor-drawer--xl ~ .modal .modal__head,
+.editor-drawer--xl ~ .modal .modal__foot,
+.editor-drawer--xl ~ .popover .xl-popover,
+.editor-drawer--xl ~ .popover .ed-menu,
+.editor-drawer--xl ~ .popover .ed-border,
+.editor-drawer--xl ~ .popover .ed-numfmt,
+.editor-drawer--xl ~ .popover .ed-valid,
+.editor-drawer--xl ~ .popover .ed-func,
+.editor-drawer--xl ~ .popover .ed-filter,
+.editor-drawer--xl ~ .popover .ed-split,
+.editor-drawer--xl ~ .popover .v43-style-gallery,
+.editor-drawer--xl ~ .popover .v61-ts-pop,
+.editor-drawer .popover .xl-popover,
+.editor-drawer .popover .v61-ts-pop{
+  background:#FFFFFF;color:#1F1F1F;border-color:#E1DFDD;border-radius:2px;
+}
+.editor-drawer--xl ~ .modal .modal__title{color:#107C41}
+.editor-drawer--xl ~ .modal .modal__body{color:#444746}
+.editor-drawer--xl ~ .popover .small.dim,
+.editor-drawer--xl ~ .popover .ed-border-lab,
+.editor-drawer--xl ~ .popover .ed-mi--lab,
+.editor-drawer--xl ~ .popover .ed-valid-lab,
+.editor-drawer--xl ~ .popover .ed-func-cat,
+.editor-drawer--xl ~ .popover .ed-numfmt-group,
+.editor-drawer--xl ~ .popover .field__err,
+.editor-drawer--xl ~ .popover .v61-ts-family__label,
+.editor-drawer--xl ~ .popover .v61-ts-item__label,
+.editor-drawer--xl ~ .popover .v61-ts-title .small.dim{color:#666666}
+.editor-drawer--xl ~ .popover .ed-mi,
+.editor-drawer--xl ~ .popover .xl-mi,
+.editor-drawer--xl ~ .popover .ed-func-item,
+.editor-drawer--xl ~ .popover .ed-filter-val,
+.editor-drawer--xl ~ .popover .v43-style-item,
+.editor-drawer--xl ~ .popover .ed-numfmt-item{
+  color:#1F1F1F;border-radius:2px;background:transparent;
+}
+.editor-drawer--xl ~ .popover .ed-mi:hover:not(:disabled),
+.editor-drawer--xl ~ .popover .xl-mi:hover:not([disabled]),
+.editor-drawer--xl ~ .popover .ed-func-item:hover,
+.editor-drawer--xl ~ .popover .ed-filter-val:hover,
+.editor-drawer--xl ~ .popover .v43-style-item:hover,
+.editor-drawer--xl ~ .popover .ed-numfmt-item:hover,
+.editor-drawer--xl ~ .popover .btn:hover,
+.editor-drawer--xl ~ .popover .ed-btn:hover{
+  background:#F1F1F1;color:#1F1F1F;
+}
+.editor-drawer--xl ~ .popover .ed-mi.is-on,
+.editor-drawer--xl ~ .popover .xl-mi.is-on,
+.editor-drawer--xl ~ .popover .v43-style-item.is-on,
+.editor-drawer--xl ~ .popover .ed-numfmt-item.is-on,
+.editor-drawer--xl ~ .popover .ed-border-preset.is-on,
+.editor-drawer--xl ~ .popover .ed-border-line.is-on,
+.editor-drawer--xl ~ .popover .eg-filter-tab.is-on,
+.editor-drawer--xl ~ .popover .v61-border-mode.is-on{
+  background:#D3E3D4;color:#0F6B3D;border-color:#107C41;
+}
+.editor-drawer--xl ~ .popover .ed-border-preset,
+.editor-drawer--xl ~ .popover .ed-border-line,
+.editor-drawer--xl ~ .popover .ed-border-row #v61-border-width,
+.editor-drawer--xl ~ .popover .v61-border-mode,
+.editor-drawer--xl ~ .popover .v61-ts-item,
+.editor-drawer--xl ~ .popover .input,
+.editor-drawer--xl ~ .popover .select,
+.editor-drawer--xl ~ .popover .ed-color,
+.editor-drawer--xl ~ .popover .v43-style-item,
+.editor-drawer--xl ~ .popover .ed-filter-list{
+  background:#FFFFFF;color:#1F1F1F;border:1px solid #E1DFDD;border-radius:2px;
+}
+.editor-drawer--xl ~ .popover .ed-border-preset:hover,
+.editor-drawer--xl ~ .popover .ed-border-line:hover,
+.editor-drawer--xl ~ .popover .v61-border-mode:hover,
+.editor-drawer--xl ~ .popover .v61-ts-item:hover,
+.editor-drawer--xl ~ .popover .v61-ts-item.is-on{
+  background:#F1F1F1;border-color:#107C41;color:#1F1F1F;
+}
+.editor-drawer--xl ~ .popover .v61-ts-item.is-on{background:#D3E3D4;color:#0F6B3D;box-shadow:0 0 0 1px #107C41}
+.editor-drawer--xl ~ .popover .ed-valid-list,
+.editor-drawer--xl ~ .popover .ed-filter-list{
+  background:#FFFFFF;border:1px solid #E1DFDD;border-radius:2px;color:#1F1F1F;
+}
+.editor-drawer--xl ~ .popover .btn--primary,
+.editor-drawer--xl ~ .modal .btn--primary{background:#107C41;border:1px solid #107C41;color:#FFFFFF;border-radius:2px}
+.editor-drawer--xl ~ .popover .btn--primary:hover,
+.editor-drawer--xl ~ .modal .btn--primary:hover{background:#0F6B3D;color:#FFFFFF}
+.editor-drawer--xl ~ .popover .btn--ghost,
+.editor-drawer--xl ~ .modal .btn--ghost{background:#FFFFFF;border:1px solid #E1DFDD;color:#444746;border-radius:2px}
+.editor-drawer--xl ~ .popover .btn--ghost:hover,
+.editor-drawer--xl ~ .modal .btn--ghost:hover{background:#F1F1F1;color:#1F1F1F}
+.editor-drawer--xl ~ .popover .ed-mi--sep{background:#E1DFDD}
+.editor-drawer--xl ~ .popover .ed-btn,
+.editor-drawer--xl ~ .popover .ed-tb{
+  background:#FFFFFF;color:#1F1F1F;border:1px solid #E1DFDD;border-radius:2px;
+}
+.editor-drawer--xl ~ .popover .ed-btn:hover,
+.editor-drawer--xl ~ .popover .ed-tb:hover{background:#F1F1F1;color:#1F1F1F;border-color:#107C41}
+.editor-drawer--xl ~ .popover *{backdrop-filter:none}
+
+/* 同步 V6.1 新增弹层内容的实际挂载作用域（#layers 兄弟节点） */
+.editor-drawer--xl ~ .popover .v61-ts-pop{padding:8px;display:flex;flex-direction:column;gap:8px}
+.editor-drawer--xl ~ .popover .v61-ts-title{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font:600 12px/1.4 var(--font-ui);color:#107C41}
+.editor-drawer--xl ~ .popover .v61-ts-gallery{display:flex;flex-direction:column;gap:6px}
+.editor-drawer--xl ~ .popover .v61-ts-family{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+.editor-drawer--xl ~ .popover .v61-ts-family__label{grid-column:1/-1}
+.editor-drawer--xl ~ .popover{max-height:calc(100vh - 40px);overflow:auto}
+.editor-drawer--xl ~ .popover .v61-ts-item{height:38px;padding:2px;cursor:pointer;display:flex;flex-direction:column;gap:1px;overflow:hidden}
+.editor-drawer--xl ~ .popover .v61-ts-swatch{display:flex;flex-direction:column;width:100%;gap:1px;flex:1;min-height:0}
+.editor-drawer--xl ~ .popover .v61-ts-head{height:10px;font:400 9px/10px var(--font-ui);text-align:right;padding:0 3px;border:0}
+.editor-drawer--xl ~ .popover .v61-ts-band{height:5px;border-radius:0;border:0}
+.editor-drawer--xl ~ .popover .v61-ts-item__label{font:400 10px/12px var(--font-ui);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.editor-drawer--xl ~ .popover .v61-ts-clear{width:100%;height:24px;justify-content:center}
+.editor-drawer--xl ~ .popover #v61-border-width{width:62px;height:24px;padding:0 4px;font:400 11.5px/1 var(--font-ui)}
+.editor-drawer--xl ~ .popover .v61-border-mode{height:26px;font:400 11.5px/1 var(--font-ui);cursor:pointer}
+

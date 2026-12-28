@@ -111,6 +111,12 @@ pub struct AppInner {
     /// V6.0 E6/E7: single-sheet protection / sparklines staged before `edit` exists.
     pub pending_protected: bool,
     pub pending_sparklines: Vec<crate::model::SheetSpark>,
+    /// V6.1 E1/E2: single-sheet hidden dims / table styles staged before `edit` exists.
+    pub pending_hidden: crate::model::HiddenDims,
+    pub pending_table_formats: Vec<crate::model::TableFormat>,
+    /// V6.1 E1/E2: raw-drawer hidden dims / table styles staged before `raw_edit` exists.
+    pub pending_raw_hidden: crate::model::HiddenDims,
+    pub pending_raw_table_formats: Vec<crate::model::TableFormat>,
     pub project_path: String,
     pub dirty: bool,
     pub stale: bool,
@@ -135,8 +141,15 @@ impl AppInner {
         let empty = self.pending_comments.is_empty() && self.pending_links.is_empty()
             && self.pending_col_widths.is_empty() && self.pending_row_heights.is_empty()
             && self.pending_pivot.is_none() && self.pending_charts.is_empty()
-            && !self.pending_protected && self.pending_sparklines.is_empty();
+            && !self.pending_protected && self.pending_sparklines.is_empty()
+            && self.pending_hidden.rows.is_empty() && self.pending_hidden.cols.is_empty()
+            && self.pending_table_formats.is_empty();
         if empty { return; }
+        let has_v61 = !self.pending_hidden.rows.is_empty()
+            || !self.pending_hidden.cols.is_empty()
+            || !self.pending_table_formats.is_empty();
+        let ph = self.pending_hidden.clone();
+        let ptf = self.pending_table_formats.clone();
         if let Some(sm) = self.edit.as_mut() {
             sm.comments.extend(self.pending_comments.clone());
             sm.links.extend(self.pending_links.clone());
@@ -146,6 +159,10 @@ impl AppInner {
             if !self.pending_charts.is_empty() { sm.charts = self.pending_charts.clone(); }
             if self.pending_protected { sm.protected = true; }
             if !self.pending_sparklines.is_empty() { sm.sparklines = self.pending_sparklines.clone(); }
+            if has_v61 {
+                if let Ok(h) = sm.normalize_hidden(&ph.rows, &ph.cols) { sm.hidden = h; }
+                sm.table_formats = sm.normalize_table_formats(&ptf);
+            }
         }
         if let Some(first) = self.workbook.sheets.first_mut() {
             first.comments.extend(self.pending_comments.clone());
@@ -156,6 +173,10 @@ impl AppInner {
             if !self.pending_charts.is_empty() { first.charts = self.pending_charts.clone(); }
             if self.pending_protected { first.protected = true; }
             if !self.pending_sparklines.is_empty() { first.sparklines = self.pending_sparklines.clone(); }
+            if has_v61 {
+                if let Ok(h) = first.normalize_hidden(&ph.rows, &ph.cols) { first.hidden = h; }
+                first.table_formats = first.normalize_table_formats(&ptf);
+            }
         }
         self.pending_comments.clear();
         self.pending_links.clear();
@@ -165,6 +186,8 @@ impl AppInner {
         self.pending_charts.clear();
         self.pending_protected = false;
         self.pending_sparklines.clear();
+        self.pending_hidden = crate::model::HiddenDims::default();
+        self.pending_table_formats.clear();
     }
 
     pub fn new(settings: Settings, custom_metrics: Vec<CustomMetric>, custom_algos: Vec<CustomAlgo>, prefs_dir: std::path::PathBuf) -> Self {
@@ -223,6 +246,10 @@ impl AppInner {
             pending_charts: Vec::new(),
             pending_protected: false,
             pending_sparklines: Vec::new(),
+            pending_hidden: crate::model::HiddenDims::default(),
+            pending_table_formats: Vec::new(),
+            pending_raw_hidden: crate::model::HiddenDims::default(),
+            pending_raw_table_formats: Vec::new(),
             project_path: String::new(),
             dirty: false,
             stale: false,

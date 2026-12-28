@@ -27,6 +27,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const errMsg = (e) => (e && e.message) ? String(e.message) : JSON.stringify(e);
 const cases = [], errors = [], shots = [];
 const shotFiles = new Set();
+let cargoVer = '';
 
 function check(id, ok, detail) {
   cases.push({ id, ok: !!ok, detail });
@@ -197,10 +198,11 @@ try {
     const tconf = JSON.parse(fs.readFileSync(path.join(ROOT, 'tauri.conf.json'), 'utf8'));
     const deps = (cargo.match(/^\w[\w-]+\s*=/gm) || []).length;
     const noNode = !fs.existsSync(path.join(ROOT, 'ui/node_modules')) && !fs.existsSync(path.join(ROOT, 'package.json'));
-    check('U189 STATIC Cargo.toml deps<=30 & no node_modules & version 6.0.0',
-      deps <= 30 && noNode && /version\s*=\s*"6\.0\.0"/.test(cargo) && tconf.version === '6.0.0', { deps, noNode, tauriVersion: tconf.version });
+    cargoVer = (cargo.match(/^version\s*=\s*"([^"]+)"/m) || [])[1] || '';
+    check('U189 STATIC Cargo.toml deps<=30 & no node_modules & version matches tauri.conf.json',
+      deps <= 30 && noNode && !!cargoVer && tconf.version === cargoVer, { deps, noNode, cargoVersion: cargoVer, tauriVersion: tconf.version });
     const info = await invoke(main, 'app_info');
-    check('U189 app_info.version === 6.0.0', info && info.version === '6.0.0', info && info.version);
+    check('U189 app_info.version === Cargo.toml version', info && info.version === cargoVer, { expected: cargoVer, actual: info && info.version });
 
     const html = fs.readFileSync(path.join(ROOT, 'ui/draw.html'), 'utf8');
     const i18n = fs.readFileSync(path.join(ROOT, 'ui/js/i18n.js'), 'utf8');
@@ -303,7 +305,7 @@ try {
       const ver=document.querySelector('.editor-drawer .xl-backstage .xl-bs-card b')?.textContent;
       document.querySelectorAll('.modal .btn--ghost').forEach(b=>b.click());E.switchRibbonTab('home');return {names,clicked,ver};})()`);
     check('U123 file backstage >=6 items all clickable + version 6.0.0', bs.names.length >= 6 && bs.names.join(',') === 'info,new,open,save,print,export,close,options' && bs.clicked.length === 8, bs);
-    check('U123 backstage info displays 6.0.0', bs.ver === '6.0.0', { displayedVersion: bs.ver, expected: '6.0.0' });
+    check('U123 backstage info displays Cargo.toml version', bs.ver === cargoVer, { displayedVersion: bs.ver, expected: cargoVer });
 
     const help = await main.ev(`(()=>{const E=window.__editor;E.switchRibbonTab('help');
       const hp=document.querySelector('.editor-drawer .xl-help-panel');const btn=hp?[...hp.querySelectorAll('button')].find(b=>b.dataset.act==='help-shortcuts'):null;
@@ -556,8 +558,8 @@ try {
         D.closeMenu();return {k,items,disabled:n.getAttribute('aria-disabled')==='true',popHidden:pop?.hidden};});
       return {keys,texts,want:want.join('|'),got:texts.join('|'),old9:old9.every(k=>keys.includes(k)),menuKeys:D.menuKeys,details};})()`);
     check('U138 12 menus in PRD order + old 9 data-menu values + menuKeys', menus.got === menus.want && menus.old9 && menus.menuKeys.length === 12, menus);
-    check('U138 11 menus >=2 real items; table aria-disabled not expandable',
-      menus.details.every((x) => x.k === 'table' ? (x.disabled && x.items === 0) : (!x.disabled && x.items >= 2)), menus.details);
+    check('U138 12 menus >=2 real items; table enabled',
+      menus.details.every((x) => !x.disabled && x.items >= 2), menus.details);
 
     const props = await d.ev(`(()=>{const D=window.__draw;const states=['pick','single','multi','text'];
       const get=()=>{const vis=[...document.querySelectorAll('.cdr-props')].filter(p=>!p.hidden).map(p=>p.dataset.state);
@@ -585,18 +587,19 @@ try {
       document.querySelectorAll('.cdr-flyout').forEach(f=>f.hidden=true);
       const tableSlot=document.querySelector('#tool-group .cdr-slot[data-slot="11"] .tool-btn');
       D.setTool('rect');const activeBg=getComputedStyle(document.querySelector('.draw-toolbox .tool-btn[data-tool="rect"]')).backgroundColor;
+      D.setTool('table');const tableActive=D.tool==='table';
       D.setTool('select');return {slots:slots.length,btns:btns.length,legacyOk,addedOk,flyOpen,
-        tableDisabled:tableSlot?.getAttribute('aria-disabled'),tableTitle:tableSlot?.title,activeBg,toolSlots:D.toolSlots};})()`);
-    check('U141/U142 16 slots / 23 data-tool / legacy 16 + D8 7 / flyout / active blue',
-      toolbox.slots === 16 && toolbox.btns === 23 && toolbox.legacyOk && toolbox.addedOk && toolbox.flyOpen
-      && toolbox.tableDisabled === 'true' && /P1/.test(toolbox.tableTitle || '') && toolbox.activeBg === 'rgb(43, 108, 176)', toolbox);
+        tableDisabled:tableSlot?.getAttribute('aria-disabled'),tableTitle:tableSlot?.title,tableActive,activeBg,toolSlots:D.toolSlots};})()`);
+    check('U141/U142 16 slots / 24 data-tool / legacy 16 + D8 7 + table / flyout / active blue',
+      toolbox.slots === 16 && toolbox.btns === 24 && toolbox.legacyOk && toolbox.addedOk && toolbox.flyOpen
+      && toolbox.tableDisabled === null && !/P1/.test(toolbox.tableTitle || '') && toolbox.tableActive && toolbox.activeBg === 'rgb(43, 108, 176)', toolbox);
     await shot(d, 'cdr_03_flyout.png');
 
     const dockers = await d.ev(`(()=>{const D=window.__draw;const tabs=[...document.querySelectorAll('#docker-tabs .v41-docker-tab')];
       const names=tabs.map(b=>b.textContent.trim());const want=['对象','对象样式','属性','变换','文本属性','效果','对齐与分布','数据','图表','统计','历史','图层','对象管理器'];
       const dt=tabs.filter(b=>b.dataset.dockerTab).length;const alias=tabs.filter(b=>b.dataset.dockerAlias).map(b=>b.dataset.dockerAlias);
       const legacy=D.dockerTabs;const allOk=legacy.every(id=>{D.switchDocker(id);return D.activeDocker===id&&document.querySelectorAll('.v41-docker-page.is-on').length===1;});
-      D.switchDocker('transform');const trPage=document.querySelector('[data-docker-page="properties"]')?.classList.contains('is-on');const trActive=D.activeDocker==='transform';
+      D.switchDocker('transform');const trPage=document.querySelector('[data-docker-page="v61-transform"]')?.classList.contains('is-on');const trActive=D.activeDocker==='transform';
       D.switchDocker('textprops');const tpActive=D.activeDocker==='textprops';D.switchDocker('object');
       return {names,want:want.join('|'),got:names.join('|'),dt,alias,count:D.dockerTabCount,len:legacy.length,allOk,trPage,trActive,tpActive,
         activeBg:getComputedStyle(tabs[0]).borderTopColor};})()`);
@@ -668,7 +671,7 @@ try {
       const cjk=s=>/[\u4e00-\u9fff]/.test(s);return {menu,tabs,toolCount:tools.length,
         hasCjk:menu.some(cjk)||tabs.some(cjk)||tools.some(cjk)};})()`);
     check('U149 EN CorelDRAW menus/tabs/tools official English, no CJK/key residue',
-      !cdrEn.hasCjk && cdrEn.menu[0] === 'File' && cdrEn.toolCount === 23, cdrEn);
+      !cdrEn.hasCjk && cdrEn.menu[0] === 'File' && cdrEn.toolCount === 24, cdrEn);
     await shot(d, 'cdr_07_en.png');
     await d.ev(`(()=>{try{localStorage.setItem('st.lang','zh')}catch{}return true;})()`);
     await d.send('Page.reload', { ignoreCache: false });
@@ -1090,8 +1093,8 @@ try {
       const shellDisabled=base.filter(x=>x.shell).map(x=>x.key);
       return {visible,empty,shellDisabled,baseCount:base.length,altCount:alt.length,enabledByContext:enabledByContext.slice(0,20),enabledCount:enabledByContext.length};
     })()`);
-    check('U192 CorelDRAW no-dead-button (shell whitelist + panel disabled context-dependent)',
-      cdrAudit.empty === 0 && cdrAudit.shellDisabled.every((x) => /table|表格|▦/i.test(x))
+    check('U192 CorelDRAW no-dead-button (0 shell disabled + panel disabled context-dependent)',
+      cdrAudit.empty === 0 && cdrAudit.shellDisabled.length === 0
       && cdrAudit.enabledCount > 0 && cdrAudit.altCount < cdrAudit.baseCount,
       cdrAudit);
     errors.push(...main.errs, ...d.errs);

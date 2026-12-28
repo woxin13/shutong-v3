@@ -72,6 +72,9 @@ pub struct Snapshot {
     pub protected: bool,
     pub sparklines: Vec<SheetSpark>,
     pub charts: Vec<SheetChart>,
+    /// V6.1 E1 / E2: hidden dimensions and table-style bands restored on undo/redo.
+    pub hidden: HiddenDims,
+    pub table_formats: Vec<TableFormat>,
 }
 
 #[derive(Debug, Clone)]
@@ -114,6 +117,10 @@ pub struct SheetModel {
     pub protected: bool,
     /// V6.0 E7: inline in-cell sparklines (≤ 200 per sheet).
     pub sparklines: Vec<SheetSpark>,
+    /// V6.1 E1: hidden rows / columns (1-based indices).
+    pub hidden: HiddenDims,
+    /// V6.1 E2: table-style bands (0-based inclusive rects).
+    pub table_formats: Vec<TableFormat>,
 }
 
 const MAX_UNDO: usize = 200;
@@ -409,6 +416,8 @@ impl SheetModel {
             charts: Vec::new(),
             protected: false,
             sparklines: Vec::new(),
+            hidden: HiddenDims::default(),
+            table_formats: Vec::new(),
         }
     }
 
@@ -448,6 +457,8 @@ impl SheetModel {
             charts: Vec::new(),
             protected: false,
             sparklines: Vec::new(),
+            hidden: HiddenDims::default(),
+            table_formats: Vec::new(),
         };
         for (r, row) in rows.iter().enumerate() {
             for c in 0..n_cols {
@@ -547,6 +558,8 @@ impl SheetModel {
             protected: self.protected,
             sparklines: self.sparklines.clone(),
             charts: self.charts.clone(),
+            hidden: self.hidden.clone(),
+            table_formats: self.table_formats.clone(),
         }
     }
 
@@ -569,6 +582,8 @@ impl SheetModel {
         self.protected = s.protected;
         self.sparklines = s.sparklines.clone();
         self.charts = s.charts.clone();
+        self.hidden = s.hidden.clone();
+        self.table_formats = s.table_formats.clone();
     }
 
     pub fn meta(&self, col_w: Vec<f64>, row_h: f64) -> EditorMeta {
@@ -605,6 +620,8 @@ impl SheetModel {
             charts: self.charts.clone(),
             protected: self.protected,
             sparklines: self.sparklines.clone(),
+            hidden: self.hidden.clone(),
+            table_formats: self.table_formats.clone(),
         }
     }
 
@@ -647,6 +664,8 @@ impl SheetModel {
             charts: self.charts.clone(),
             protected: self.protected,
             sparklines: self.sparklines.clone(),
+            hidden: self.hidden.clone(),
+            table_formats: self.table_formats.clone(),
         }
     }
 
@@ -703,6 +722,8 @@ impl SheetModel {
             charts: self.charts.clone(),
             protected: self.protected,
             sparklines: self.sparklines.clone(),
+            hidden: self.hidden.clone(),
+            table_formats: self.table_formats.clone(),
         }
     }
 
@@ -732,6 +753,8 @@ impl SheetModel {
             charts: self.charts.clone(),
             protected: self.protected,
             sparklines: self.sparklines.clone(),
+            hidden: self.hidden.clone(),
+            table_formats: self.table_formats.clone(),
         }
     }
 
@@ -1537,11 +1560,101 @@ impl SheetModel {
         Ok(self.patch_ok(String::new(), false))
     }
 
+    /// V6.1 E1: normalise 1-based hidden row / column indices against this sheet's
+    /// dimensions (clamped, deduplicated, ascending). Rejects hiding every row or
+    /// every column so at least one visible row/column always remains.
+    pub fn normalize_hidden(&self, rows: &[u32], cols: &[u32]) -> AppResult<HiddenDims> {
+        let clean = |list: &[u32], max: usize| -> Vec<u32> {
+            let mut v: Vec<u32> = list.iter().copied().filter(|&x| x >= 1)
+                .map(|x| (x as usize).clamp(1, max.max(1)) as u32)
+                .collect();
+            v.sort_unstable();
+            v.dedup();
+            v
+        };
+        let rows = clean(rows, self.rows);
+        let cols = clean(cols, self.n_cols());
+        if rows.len() >= self.rows || cols.len() >= self.n_cols() {
+            return Err(AppError::validation("至少保留 1 可见行/列"));
+        }
+        Ok(HiddenDims { rows, cols })
+    }
+
+    /// V6.1 E2: clamp persisted / staged table-style bands to this sheet's bounds.
+    pub fn normalize_table_formats(&self, formats: &[TableFormat]) -> Vec<TableFormat> {
+        let max_r = self.rows.saturating_sub(1);
+        let max_c = self.n_cols().saturating_sub(1);
+        let mut out = Vec::new();
+        for tf in formats {
+            if tf.style > 11 { continue; }
+            let (r0, r1) = if tf.range[0] <= tf.range[2] {
+                (tf.range[0], tf.range[2])
+            } else {
+                (tf.range[2], tf.range[0])
+            };
+            let (c0, c1) = if tf.range[1] <= tf.range[3] {
+                (tf.range[1], tf.range[3])
+            } else {
+                (tf.range[3], tf.range[1])
+            };
+            out.push(TableFormat {
+                range: [r0.min(max_r), c0.min(max_c), r1.min(max_r), c1.min(max_c)],
+                style: tf.style,
+            });
+        }
+        out
+    }
+
+    /// V6.1 E1: apply hidden rows / columns as one undoable step (idempotent).
+    pub fn set_hidden(&mut self, rows: &[u32], cols: &[u32]) -> AppResult<EditorPatch> {
+        let hidden = self.normalize_hidden(rows, cols)?;
+        if hidden == self.hidden {
+            return Ok(self.patch_ok(String::new(), false));
+        }
+        let before = self.snapshot();
+        self.hidden = hidden;
+        Ok(self.finish(before, String::new(), false))
+    }
+
+    /// V6.1 E2: apply or clear a table-style band over a 0-based inclusive rectangle.
+    /// Only `table_formats` changes — explicit `styles`, `numfmt`, `cf_rules` and
+    /// `filterState` are never touched. Overlapping bands are replaced, not stacked.
+    pub fn set_table_style(&mut self, r0: usize, c0: usize, r1: usize, c1: usize,
+                           style: Option<u32>) -> AppResult<EditorPatch> {
+        if let Some(id) = style {
+            if id > 11 {
+                return Err(AppError::validation("表格样式不存在"));
+            }
+        }
+        let (r0, c0, r1, c1) = Self::norm_rect(r0, c0, r1, c1);
+        if self.rows == 0 || self.n_cols() == 0 {
+            return Err(AppError::validation("表格区域超出范围"));
+        }
+        let r1 = r1.min(self.rows - 1);
+        let c1 = c1.min(self.n_cols() - 1);
+        let overlaps = |m: &[usize; 4]| !(m[2] < r0 || m[0] > r1 || m[3] < c0 || m[1] > c1);
+        if style.is_some() && self.merges.iter().any(overlaps) {
+            return Err(AppError::validation("表格样式不能与合并单元格相交"));
+        }
+        let before = self.snapshot();
+        let old_len = self.table_formats.len();
+        self.table_formats.retain(|tf| !overlaps(&tf.range));
+        if let Some(id) = style {
+            self.table_formats.push(TableFormat { range: [r0, c0, r1, c1], style: id });
+        }
+        if self.table_formats.len() == old_len && style.is_none() {
+            return Ok(self.patch_ok(String::new(), false));
+        }
+        Ok(self.finish(before, cell_name(r0, c0), false))
+    }
+
     /// Apply borders to a rectangular range. `edges` is a preset name.
     /// Merge-aware: hidden (non-anchor) cells get no borders; the anchor cell gets the
     /// visual rectangle's outer edges. No-op selection (`r0 > r1`) is a clean success.
+    /// `width` is in pt: `0.0` = default 1pt (V6.0 equivalent), positive values clamp
+    /// to `0.5..=4.0`.
     pub fn style_border(&mut self, r0: usize, c0: usize, r1: usize, c1: usize,
-                        edges: &str, color: &str, style: &str) -> EditorPatch {
+                        edges: &str, color: &str, style: &str, width: f32) -> EditorPatch {
         if r0 > r1 || c0 > c1 {
             return self.patch_ok(String::new(), false);
         }
@@ -1550,6 +1663,12 @@ impl SheetModel {
         let sel = cell_name(r0, c0);
         let er = r1.min(self.rows.saturating_sub(1));
         let ec = c1.min(self.n_cols().saturating_sub(1));
+        // DEF-03: only `#RRGGBB` is accepted; invalid colours fall back to the default ink.
+        let border_color = if is_hex_color(color) {
+            color.to_string()
+        } else {
+            "#334155".to_string()
+        };
         for r in r0..=er {
             for c in c0..=ec {
                 let st = &mut self.styles[r][c];
@@ -1579,8 +1698,13 @@ impl SheetModel {
                     }
                 };
                 st.borders = borders;
-                st.border_color = color.to_string();
+                st.border_color = border_color.clone();
                 st.border_style = style.to_string();
+                st.border_width = if width.is_finite() && width > 0.0 {
+                    width.clamp(0.5, 4.0)
+                } else {
+                    0.0
+                };
             }
         }
         self.finish(before, sel, false)
@@ -1883,6 +2007,32 @@ impl SheetModel {
                 format!("{}:{}", cell_name(nr0, nc0), cell_name(nr1, nc1))
             };
             true
+        });
+
+        // 6. hidden row / column indices: 1-based → 0-based, remap, then 1-based again.
+        // Hidden items inside a deleted run disappear; insertion at/before shifts them.
+        let hidden_list = if axis == 0 { &self.hidden.rows } else { &self.hidden.cols };
+        let bound = if axis == 0 { max_r } else { max_c };
+        let mut mapped: Vec<u32> = hidden_list.iter().filter_map(|&idx| {
+            remap_pos(idx.saturating_sub(1) as usize, at, delta)
+                .map(|np| (np + 1).min(bound) as u32)
+        }).collect();
+        mapped.sort_unstable();
+        mapped.dedup();
+        if axis == 0 { self.hidden.rows = mapped; } else { self.hidden.cols = mapped; }
+
+        // 7. table-style bands: remap the corresponding axis span; drop fully deleted bands.
+        self.table_formats.retain_mut(|tf| match remap_range_span(
+            if axis == 0 { tf.range[0] } else { tf.range[1] },
+            if axis == 0 { tf.range[2] } else { tf.range[3] },
+            at, delta,
+        ) {
+            Some((s, e)) => {
+                if axis == 0 { tf.range[0] = s; tf.range[2] = e; }
+                else { tf.range[1] = s; tf.range[3] = e; }
+                true
+            }
+            None => false,
         });
     }
 
@@ -5116,7 +5266,7 @@ mod tests {
     #[test]
     fn border_outer_and_all_not_double() {
         let mut m = model();
-        let p = m.style_border(0, 0, 2, 2, "outer", "#ff0000", "solid");
+        let p = m.style_border(0, 0, 2, 2, "outer", "#ff0000", "solid", 0.0);
         assert!(p.ok);
         // top-left cell: top + left
         assert_eq!(m.styles[0][0].borders, [true, false, false, true]);
@@ -5124,7 +5274,7 @@ mod tests {
         assert_eq!(m.styles[0][2].borders, [true, true, false, false]);
         // center: no edges
         assert_eq!(m.styles[1][1].borders, [false; 4]);
-        let p = m.style_border(0, 0, 2, 2, "all", "#00ff00", "dashed");
+        let p = m.style_border(0, 0, 2, 2, "all", "#00ff00", "dashed", 0.0);
         assert!(p.ok);
         assert_eq!(m.styles[1][2].borders, [true; 4]);
         assert_eq!(m.styles[0][0].border_style, "dashed");
@@ -5134,7 +5284,7 @@ mod tests {
     fn border_merged_visual_rect() {
         let mut m = model();
         m.merge_range(0, 2, 1, 3, false); // merge C1:D2
-        let p = m.style_border(0, 2, 1, 3, "outer", "#000000", "solid");
+        let p = m.style_border(0, 2, 1, 3, "outer", "#000000", "solid", 0.0);
         assert!(p.ok);
         // anchor cell gets the visual rectangle outer edges
         assert_eq!(m.styles[0][2].borders, [true, true, true, true]);

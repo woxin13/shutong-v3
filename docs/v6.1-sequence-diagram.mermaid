@@ -1,0 +1,46 @@
+sequenceDiagram
+    participant U as 用户
+    participant E as editor.js / xl/actions.js
+    participant G as xl/geom.js
+    participant C as editor_hidden_set
+    participant S as SheetModel
+    participant P as project.rs
+    participant PV as gridui.js openPrintPreview
+    U->>E: 右键行号 → 隐藏 / setHidden([2,3],[2])
+    E->>G: visWidths / visOffsets / hiddenSet
+    G-->>E: 可见几何（隐藏项贡献 0）
+    E->>E: setHidden 守卫 ≥1 可见 + paintHead/rowNode 跳号
+    E->>C: invoke editor_hidden_set({rows:[2,3],cols:[2]})
+    C->>S: ensure_editable → set_hidden → snapshot → finish
+    S-->>C: EditorPatch{hidden:{rows:[2,3],cols:[2]}}
+    C-->>E: patch（一步撤销）
+    E->>E: applyPatchResult → hiddenPersisted 回显
+    U->>P: 保存工程
+    P->>S: build_doc → hidden / table_formats（非空写）
+    U->>P: 重开工程
+    P->>S: open_from_doc → sheet_from_doc / pending_hidden
+    P-->>E: editor_open → EditorMeta.hidden
+    E->>E: setHidden(meta.hidden) → 跳号与可见几何还原
+    U->>E: 页面布局 → 打印隐藏行列（默认关）
+    E->>PV: openPrintPreview({printHidden:false, hidden})
+    PV->>PV: printRows()/printCols() 过滤 → 预览 + #v52-print-output
+    Note over PV: 开关开启时 printHidden=true → 与网格可见态一致；网格几何不变
+
+    participant CH as cdr/chrome.js
+    participant D as draw.js
+    participant T as cdr/table.js
+    U->>CH: 点击 slot 11 或「表格」菜单
+    CH->>T: ctx.openInsertTable()
+    T->>U: 对话框（行 1-50 / 列 1-50 / 总宽高 px·mm·in / 表头 4 档）
+    U->>T: 确定 → insertTable(opts)
+    T->>D: before = ctx.snapshot()
+    T->>D: shapes.push({type:'table', table:{rows,cols,colWidths,rowHeights,cells,merges,...}})
+    T->>D: ctx.commitHistory(before); selection=[sh]; redraw(); updatePanels()
+    D->>T: drawScene → drawShape → renderCanvas(c, sh)
+    U->>D: 双击单元格 → hitTableCell → editingTableCell={sh,r,c}; #draw-text-editor 定位
+    U->>T: Enter 提交 → tableOps.setCellText(r,c,text) → snapshot/commitHistory
+    U->>T: 拖选矩形 → tableOps.mergeCells / splitCell / insertRow / deleteRow / setCellStyle
+    T->>D: 每次原子 mutate + commitHistory + redraw + updatePanels
+    U->>D: exportImage('png'|'jpg'|'svg'|'pdf')
+    D->>T: buildSvg → renderSvg(sh) / renderOffscreen → renderCanvas(c, sh)
+    D-->>U: 四格式导出包含表格文本与底色；.sdraw 仍 version:3

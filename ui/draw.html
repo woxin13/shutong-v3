@@ -36,7 +36,7 @@
       <div class="cdr-menu" data-menu="effects"><button class="v41-menu-btn" type="button" data-i18n="cdr.menu_effects"></button><div class="v41-menu-popover" hidden></div></div>
       <div class="v41-menu" data-menu="bitmap"><button class="v41-menu-btn" type="button" data-i18n="draw.menu_bitmap"></button><div class="v41-menu-popover" hidden></div></div>
       <div class="v41-menu" data-menu="text"><button class="v41-menu-btn" type="button" data-i18n="draw.menu_text"></button><div class="v41-menu-popover" hidden></div></div>
-      <div class="cdr-menu" data-menu="table" aria-disabled="true"><button class="v41-menu-btn" type="button" data-i18n="cdr.menu_table"></button><div class="v41-menu-popover" hidden></div></div>
+      <div class="cdr-menu" data-menu="table"><button class="v41-menu-btn" type="button" data-i18n="cdr.menu_table"></button><div class="v41-menu-popover" hidden></div></div>
       <div class="v41-menu" data-menu="tools"><button class="v41-menu-btn" type="button" data-i18n="draw.menu_tools"></button><div class="v41-menu-popover" hidden></div></div>
       <div class="v41-menu" data-menu="window"><button class="v41-menu-btn" type="button" data-i18n="draw.menu_window"></button><div class="v41-menu-popover" hidden></div></div>
       <div class="v41-menu" data-menu="help"><button class="v41-menu-btn" type="button" data-i18n="draw.menu_help"></button><div class="v41-menu-popover" hidden></div></div>
@@ -72,6 +72,7 @@
         <button class="dbtn dbtn--sm" id="cdr-prop-fill" type="button" data-i18n="cdr.prop_fill"></button>
         <button class="dbtn dbtn--sm" id="cdr-prop-copyprops" type="button" data-i18n="cdr.prop_copyprops"></button>
         <button class="dbtn dbtn--sm" id="cdr-prop-align" type="button" data-i18n="cdr.prop_align"></button>
+        <button class="dbtn dbtn--sm" id="cdr-prop-transform" type="button" data-i18n="cdr.docker_transform"></button>
       </div>
       <div class="cdr-props" data-state="multi" hidden>
         <span class="draw-prop-label" data-i18n="draw.status_count"></span><span id="cdr-multi-count">0</span>
@@ -313,42 +314,6 @@
             <button class="dbtn dbtn--sm tr-step" type="button" data-step="15" data-key="skewY" title="+15">+15</button>
           </div>
         </div>
-        <details class="v43-symbol-section v53-xform-section" id="v53-xform-section" open>
-          <summary class="v43-symbol-summary">数值变换</summary>
-          <div class="v53-xform-grid">
-            <label class="v53-field"><span>X</span><input type="number" id="v53-xf-x" class="draw-num" step="1"></label>
-            <label class="v53-field"><span>Y</span><input type="number" id="v53-xf-y" class="draw-num" step="1"></label>
-            <label class="v53-field"><span>W</span><input type="number" id="v53-xf-w" class="draw-num" min="1" step="1"></label>
-            <label class="v53-field"><span>H</span><input type="number" id="v53-xf-h" class="draw-num" min="1" step="1"></label>
-            <label class="v53-field"><span>旋转</span><input type="number" id="v53-xf-rotate" class="draw-num" min="-360" max="360" step="1" value="0"></label>
-            <label class="v53-field"><span>斜切X</span><input type="number" id="v53-xf-skewx" class="draw-num" min="-45" max="45" step="1" value="0"></label>
-            <label class="v53-field"><span>斜切Y</span><input type="number" id="v53-xf-skewy" class="draw-num" min="-45" max="45" step="1" value="0"></label>
-          </div>
-          <div class="btn-grid v53-mirror-btns">
-            <button class="dbtn dbtn--sm" id="v53-mirror-h" type="button" title="水平镜像">⇄ 水平镜像</button>
-            <button class="dbtn dbtn--sm" id="v53-mirror-v" type="button" title="垂直镜像">⇅ 垂直镜像</button>
-          </div>
-          <div class="v60-xform-row" id="v60-xform-pct">
-            <span class="draw-label" data-i18n="cdr.xform_wpct"></span><input type="number" id="v53-xform-wpct" class="draw-num" min="1" max="1000" step="1" value="100">
-            <span class="draw-label" data-i18n="cdr.xform_hpct"></span><input type="number" id="v53-xform-hpct" class="draw-num" min="1" max="1000" step="1" value="100">
-            <select id="v53-xform-center" class="draw-sel">
-              <option value="center" data-i18n="cdr.xform_center_mid"></option>
-              <option value="topleft" data-i18n="cdr.xform_center_tl"></option>
-            </select>
-          </div>
-          <div class="v60-xform-row">
-            <label class="draw-check"><input type="checkbox" id="v60-xform-keep" checked><span data-i18n="cdr.xform_keep"></span></label>
-            <span class="draw-label" data-i18n="cdr.xform_copies"></span><input type="number" id="v53-repeat-count" class="draw-num" min="1" max="50" step="1" value="2">
-            <button class="dbtn dbtn--sm" id="v53-xform-apply" type="button" data-i18n="cdr.xform_apply"></button>
-            <button class="dbtn dbtn--sm dbtn--primary" id="v53-xform-apply-copy" type="button" data-i18n="cdr.xform_apply_copy"></button>
-          </div>
-          <div class="draw-row v53-repeat-row">
-            <span class="draw-label">步进复制</span>
-            <input type="number" id="v53-repeat-dx" class="draw-num" step="1" value="24" title="水平偏移">
-            <input type="number" id="v53-repeat-dy" class="draw-num" step="1" value="24" title="垂直偏移">
-            <button class="dbtn dbtn--sm" id="v53-repeat-go" type="button">应用</button>
-          </div>
-        </details>
         <div class="draw-group" id="grp-font" data-docker="properties">
           <div class="draw-label" data-i18n="draw.font"></div>
           <select id="font-sel" class="draw-sel"></select>
@@ -439,6 +404,49 @@
             <button class="dbtn dbtn--sm" id="v54-export-pdf" type="button" title="按当前导出范围导出 PDF">导出 PDF</button>
           </div>
         </div>
+          </div>
+          <!-- V6.1 D2 独立变换泊坞页 -->
+          <div class="v41-docker-page" id="v61-transform" data-docker-page="v61-transform">
+        <div class="draw-group" id="grp-v61-transform" data-docker="v61-transform">
+          <div class="draw-label" data-i18n="cdr.docker_transform"></div>
+          <div class="draw-hint small dim" data-i18n="cdr.transform_hint"></div>
+        </div>
+        <details class="v43-symbol-section v53-xform-section" id="v53-xform-section" open>
+          <summary class="v43-symbol-summary" data-i18n="cdr.transform_numeric"></summary>
+          <div class="v53-xform-grid">
+            <label class="v53-field"><span>X</span><input type="number" id="v53-xf-x" class="draw-num" step="1"></label>
+            <label class="v53-field"><span>Y</span><input type="number" id="v53-xf-y" class="draw-num" step="1"></label>
+            <label class="v53-field"><span>W</span><input type="number" id="v53-xf-w" class="draw-num" min="1" step="1"></label>
+            <label class="v53-field"><span>H</span><input type="number" id="v53-xf-h" class="draw-num" min="1" step="1"></label>
+            <label class="v53-field"><span data-i18n="draw.rotate"></span><input type="number" id="v53-xf-rotate" class="draw-num" min="-360" max="360" step="1" value="0"></label>
+            <label class="v53-field"><span data-i18n="cdr.transform_skewx"></span><input type="number" id="v53-xf-skewx" class="draw-num" min="-45" max="45" step="1" value="0"></label>
+            <label class="v53-field"><span data-i18n="cdr.transform_skewy"></span><input type="number" id="v53-xf-skewy" class="draw-num" min="-45" max="45" step="1" value="0"></label>
+          </div>
+          <div class="btn-grid v53-mirror-btns">
+            <button class="dbtn dbtn--sm" id="v53-mirror-h" type="button" title="水平镜像">⇄ 水平镜像</button>
+            <button class="dbtn dbtn--sm" id="v53-mirror-v" type="button" title="垂直镜像">⇅ 垂直镜像</button>
+          </div>
+          <div class="v60-xform-row" id="v60-xform-pct">
+            <span class="draw-label" data-i18n="cdr.xform_wpct"></span><input type="number" id="v53-xform-wpct" class="draw-num" min="1" max="1000" step="1" value="100">
+            <span class="draw-label" data-i18n="cdr.xform_hpct"></span><input type="number" id="v53-xform-hpct" class="draw-num" min="1" max="1000" step="1" value="100">
+            <select id="v53-xform-center" class="draw-sel">
+              <option value="center" data-i18n="cdr.xform_center_mid"></option>
+              <option value="topleft" data-i18n="cdr.xform_center_tl"></option>
+            </select>
+          </div>
+          <div class="v60-xform-row">
+            <label class="draw-check"><input type="checkbox" id="v60-xform-keep" checked><span data-i18n="cdr.xform_keep"></span></label>
+            <span class="draw-label" data-i18n="cdr.xform_copies"></span><input type="number" id="v53-repeat-count" class="draw-num" min="1" max="50" step="1" value="2">
+            <button class="dbtn dbtn--sm" id="v53-xform-apply" type="button" data-i18n="cdr.xform_apply"></button>
+            <button class="dbtn dbtn--sm dbtn--primary" id="v53-xform-apply-copy" type="button" data-i18n="cdr.xform_apply_copy"></button>
+          </div>
+          <div class="draw-row v53-repeat-row">
+            <span class="draw-label">步进复制</span>
+            <input type="number" id="v53-repeat-dx" class="draw-num" step="1" value="24" title="水平偏移">
+            <input type="number" id="v53-repeat-dy" class="draw-num" step="1" value="24" title="垂直偏移">
+            <button class="dbtn dbtn--sm" id="v53-repeat-go" type="button">应用</button>
+          </div>
+        </details>
           </div>
           <!-- 样式 -->
           <div class="v41-docker-page" data-docker-page="style">

@@ -408,17 +408,37 @@ export function openBorderMenu(anchorEl, ctx) {
     lBtns.push(b); lBox.appendChild(b);
   });
   const color = h('input', { type: 'color', class: 'ed-color', value: '#334155', title: t('editor.border_color') });
+  const widthInp = h('input', {
+    id: 'v61-border-width', class: 'input ed-border-width', type: 'number',
+    min: '0.5', max: '4', step: '0.5', value: '1', title: t('xl.border_width'),
+  });
   const applyBtn = h('button', { class: 'btn btn--sm btn--primary' }, t('editor.filter_ok'));
   applyBtn.addEventListener('click', () => {
     closePopover();
-    applyCtx(ctx, { r0: nr.r0, c0: nr.c0, r1: nr.r1, c1: nr.c1, edges, color: color.value, style: lineStyle });
+    const w = Number(widthInp.value);
+    const width = Number.isFinite(w) && w > 0 ? Math.max(0.5, Math.min(4, Math.round(w * 10) / 10)) : 1;
+    applyCtx(ctx, { r0: nr.r0, c0: nr.c0, r1: nr.r1, c1: nr.c1, edges, color: color.value, style: lineStyle, width });
+    if (ctx.onBorderOpts) ctx.onBorderOpts({ edges, color: color.value, style: lineStyle, width });
   });
+  const paintBtn = h('button', { id: 'v61-border-paint', class: 'ed-btn v61-border-mode', type: 'button' }, t('xl.border_paint'));
+  const eraseBtn = h('button', { id: 'v61-border-erase', class: 'ed-btn v61-border-mode', type: 'button' }, t('xl.border_paint_erase'));
+  const enterMode = (mode) => {
+    const w = Number(widthInp.value);
+    const width = Number.isFinite(w) && w > 0 ? Math.max(0.5, Math.min(4, Math.round(w * 10) / 10)) : 1;
+    if (ctx.onBorderOpts) ctx.onBorderOpts({ edges, color: color.value, style: lineStyle, width });
+    closePopover();
+    if (ctx.onPaintMode) ctx.onPaintMode(mode);
+  };
+  paintBtn.addEventListener('click', () => enterMode('draw'));
+  eraseBtn.addEventListener('click', () => enterMode('erase'));
   const body = h('div', { class: 'ed-border' },
     h('div', { class: 'ed-border-lab' }, t('editor.border_preset')), pBox,
     h('div', { class: 'ed-border-lab' }, t('editor.border_line')), lBox,
     h('div', { class: 'ed-border-color' }, h('span', {}, t('editor.border_color')), color),
+    h('div', { class: 'ed-border-row' }, h('span', {}, t('xl.border_width')), widthInp),
+    h('div', { class: 'ed-border-modes' }, paintBtn, eraseBtn),
     applyBtn);
-  openPopover(anchorEl, body, { width: 272 });
+  openPopover(anchorEl, body, { width: 288 });
 }
 
 /** T4 / SH1: add / clear validation rules on the current selection. */
@@ -1009,6 +1029,20 @@ export function openPrintPreview(ctx = {}) {
     }
     return rowsData;
   };
+  /** V6.1 E1: printHidden=false skips hidden rows; true keeps grid-visible rows. */
+  const printRows = () => {
+    const base = pageRows();
+    if (ctx.printHidden && ctx.printHidden()) return base;
+    const hs = new Set((ctx.hidden && ctx.hidden())?.rows || []);
+    return base.filter((r) => !hs.has(r.r));
+  };
+  /** V6.1 E1: hidden columns are filtered unless printHidden is on. */
+  const printCols = () => cols.map((name, i) => ({ name, i }))
+    .filter(({ i }) => (ctx.printHidden && ctx.printHidden()) || !((ctx.hidden && ctx.hidden())?.cols || []).includes(i + 1));
+  const printTableWidth = (availW) => {
+    const full = printCols().reduce((a, p) => a + (Number(widths[p.i]) || 96), 0);
+    return Math.min(availW, Math.max(60, full)) + 'px';
+  };
   const metrics = () => {
     const landscape = orient.value === 'landscape';
     const pad = margins.value === 'narrow' ? 18 : margins.value === 'wide' ? 54 : 32;
@@ -1018,12 +1052,12 @@ export function openPrintPreview(ctx = {}) {
   };
   const headRow = (rowNum) => h('tr', {},
     h('th', { class: 'v42-print-rownum' }, rowNum ? '#' : ''),
-    cols.map((c, i) => h('th', { style: { width: (widths[i] || 96) + 'px' } }, `${colLetter(i + 1)} · ${c}`)));
+    printCols().map(({ name, i }) => h('th', { style: { width: (widths[i] || 96) + 'px' } }, `${colLetter(i + 1)} · ${name}`)));
 
   const render = () => {
     const { landscape, pad, availW, perPage } = metrics();
     const sc = Number(scale.value) / 100;
-    const data = pageRows();
+    const data = printRows();
     totalPages = Math.max(1, Math.ceil(data.length / perPage));
     page = Math.max(0, Math.min(page, totalPages - 1));
     pageInfo.textContent = t('editor.print_page', { n: `${page + 1} / ${totalPages}` });
@@ -1033,32 +1067,32 @@ export function openPrintPreview(ctx = {}) {
     sheet.style.width = (landscape ? 1040 : 760) + 'px';
     const zoom = h('div', { class: 'v42-print-page', style: { transform: `scale(${sc})`, transformOrigin: 'top left' } },
       h('div', { class: 'v42-print-header' }, `${ctx.title || 'Shutong'} · ${t('editor.print_page', { n: `${page + 1} / ${totalPages}` })}`),
-      h('table', { class: 'v42-print-table', style: { width: Math.min(availW, widths.reduce((a, b) => a + (Number(b) || 96), 0)) + 'px' } },
+      h('table', { class: 'v42-print-table', style: { width: printTableWidth(availW) } },
         h('thead', {}, headRow('#')),
-        h('tbody', {}, data.slice(page * perPage, (page + 1) * perPage).map((row, i) =>
-          h('tr', {}, h('td', { class: 'v42-print-rownum' }, String(page * perPage + i + 1)),
-            cols.map((_, ci) => h('td', {}, String(row.cells[ci] ?? ''))))))));
+        h('tbody', {}, data.slice(page * perPage, (page + 1) * perPage).map((row) =>
+          h('tr', {}, h('td', { class: 'v42-print-rownum' }, String(row.r)),
+            printCols().map(({ i }) => h('td', {}, String((row.cells && row.cells[i]) ?? ''))))))));
     sheet.appendChild(zoom);
   };
 
-  /** Build an isolated print container with EVERY print page (all visible rows & columns). */
+  /** Build an isolated print container with EVERY print page (all printable rows & columns). */
   const mountPrintOutput = () => {
     document.getElementById('v52-print-output')?.remove();
     const { landscape, pad, availW, perPage } = metrics();
     const data = areaSel.value === 'page'
-      ? pageRows().slice(page * perPage, (page + 1) * perPage)
-      : pageRows();
+      ? printRows().slice(page * perPage, (page + 1) * perPage)
+      : printRows();
     const pages = Math.max(1, Math.ceil(data.length / perPage));
     const root = h('div', { id: 'v52-print-output', class: 'v52-print-output' });
     for (let p = 0; p < pages; p++) {
       const rows = data.slice(p * perPage, (p + 1) * perPage);
       const pg = h('section', { class: `v52-print-page ${landscape ? 'is-landscape' : ''}`, style: { padding: pad + 'px' } },
         h('div', { class: 'v42-print-header' }, `${ctx.title || 'Shutong'} · ${t('editor.print_page', { n: `${p + 1} / ${pages}` })}`),
-        h('table', { class: 'v42-print-table', style: { width: Math.min(availW, widths.reduce((a, b) => a + (Number(b) || 96), 0)) + 'px' } },
+        h('table', { class: 'v42-print-table', style: { width: printTableWidth(availW) } },
           repeatChk.checked || p === 0 ? h('thead', {}, headRow('#')) : null,
-          h('tbody', {}, rows.map((row, i) =>
-            h('tr', {}, h('td', { class: 'v42-print-rownum' }, String(p * perPage + i + 1)),
-              cols.map((_, ci) => h('td', {}, String(row.cells[ci] ?? ''))))))));
+          h('tbody', {}, rows.map((row) =>
+            h('tr', {}, h('td', { class: 'v42-print-rownum' }, String(row.r)),
+              printCols().map(({ i }) => h('td', {}, String((row.cells && row.cells[i]) ?? ''))))))));
       root.appendChild(pg);
     }
     document.body.appendChild(root);

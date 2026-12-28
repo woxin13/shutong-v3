@@ -19,7 +19,7 @@ export const TOOL_SLOTS = [
   { primary: 'ellipse', fly: [], labelKey: 'draw.tool_ellipse' },
   { primary: 'polygon', fly: ['polygon', 'star', 'diamond', 'triangle'], labelKey: 'draw.tool_polygon' },
   { primary: 'text', fly: [], labelKey: 'draw.tool_text' },
-  { table: true, labelKey: 'cdr.tool_table', disabled: true },
+  { primary: 'table', fly: [], labelKey: 'cdr.tool_table' },
   { primary: 'transparency', fly: [], labelKey: 'cdr.tool_transparency' },
   { primary: 'fill', fly: [], labelKey: 'cdr.tool_fill' },
   { primary: 'eyedropper', fly: [], labelKey: 'draw.tool_eyedropper' },
@@ -27,7 +27,7 @@ export const TOOL_SLOTS = [
 ];
 
 export const DOCKER_ALIASES = {
-  transform: { page: 'properties', anchor: '#v53-xform-section' },
+  transform: { page: 'v61-transform' },
   textprops: { page: 'properties', anchor: '#grp-font' },
 };
 
@@ -42,7 +42,7 @@ export const TOOL_GLYPHS_CDR = {
   transparency: '◐', fill: '▧', table: '▦',
 };
 
-/** All 12 menu item specs; every item is a real action, table is aria-disabled. */
+/** All 12 menu item specs; every item (including table) is a real action in V6.1. */
 export function menuSpecs(ctx) {
   const t = ctx.t;
   return {
@@ -75,6 +75,7 @@ export function menuSpecs(ctx) {
     view: [
       { key: 'draw.menu_rulers', checked: () => ctx.showRulers, run: () => ctx.setShowRulers(!ctx.showRulers) },
       { key: 'draw.menu_guides', checked: () => ctx.showGuides, run: () => ctx.toggleShowGuides(!ctx.showGuides) },
+      { key: 'cdr.mi_guides_panel', run: () => ctx.openGuidesPanel() },
       { key: 'draw.menu_clear_guides', run: () => ctx.clearUserGuides() },
       { sep: true },
       { key: 'draw.grid', checked: () => ctx.gridOn, run: () => ctx.toggleGrid() },
@@ -111,6 +112,8 @@ export function menuSpecs(ctx) {
       { key: 'cdr.mi_mirror_h', run: () => ctx.mirrorSelection('h') },
       { key: 'cdr.mi_mirror_v', run: () => ctx.mirrorSelection('v') },
       { key: 'cdr.mi_align', run: () => ctx.switchDocker('align') },
+      { sep: true },
+      { key: 'cdr.mi_transform', run: () => ctx.switchDocker('transform') },
     ],
     effects: [
       { key: 'cdr.mi_effects_docker', run: () => ctx.switchDocker('effects') },
@@ -133,7 +136,26 @@ export function menuSpecs(ctx) {
       { key: 'cdr.mi_textpath', run: () => ctx.switchDocker('object') },
       { key: 'cdr.mi_textpath_insert', run: () => ctx.insertTextOnPath() },
     ],
-    table: [],
+    table: [
+      { key: 'cdr.mi_table_insert', run: () => ctx.openInsertTable() },
+      { sep: true },
+      { key: 'cdr.mi_table_text', run: () => ctx.tableOps.editSelectedCell() },
+      { key: 'cdr.mi_table_merge', run: () => ctx.tableOps.mergeCells() },
+      { key: 'cdr.mi_table_split', run: () => ctx.tableOps.splitCell() },
+      { sep: true },
+      { key: 'cdr.mi_table_row_insert', run: () => ctx.tableOps.insertRow() },
+      { key: 'cdr.mi_table_row_delete', run: () => ctx.tableOps.deleteRow() },
+      { key: 'cdr.mi_table_col_insert', run: () => ctx.tableOps.insertCol() },
+      { key: 'cdr.mi_table_col_delete', run: () => ctx.tableOps.deleteCol() },
+      { sep: true },
+      { key: 'cdr.mi_table_fill', run: () => ctx.tableOps.setCellStyle(null, null, {
+        fill: ctx.styleRef.fill && ctx.styleRef.fill !== 'none' ? ctx.styleRef.fill : '#bfdbfe',
+      }) },
+      { key: 'cdr.mi_table_border', run: () => ctx.tableOps.setCellStyle(null, null, {
+        borderColor: ctx.styleRef.stroke && ctx.styleRef.stroke !== 'none' ? ctx.styleRef.stroke : '#334155',
+      }) },
+      { key: 'cdr.mi_table_props', run: () => ctx.tableOps.tableProps() },
+    ],
     tools: [
       { key: 'draw.menu_eyedropper', run: () => ctx.setTool('eyedropper') },
       { key: 'draw.menu_painter', run: () => ctx.setTool('painter') },
@@ -165,24 +187,13 @@ export function menuSpecs(ctx) {
   };
 }
 
-/** Build 16 toolbox slots; primary + 7 flyout tools = 23 .tool-btn[data-tool]. */
+/** Build 16 toolbox slots; primary + 7 flyout tools = 24 .tool-btn[data-tool]. */
 export function buildToolbox(ctx) {
   const host = ctx.qs('#tool-group');
   if (!host) return;
   ctx.clear(host);
   for (const [i, slot] of TOOL_SLOTS.entries()) {
-    const wrap = ctx.h('div', {
-      class: 'cdr-slot', dataset: { slot: String(i) },
-      ...(slot.disabled ? { 'data-disabled': 'true' } : {}),
-    });
-    if (slot.disabled) {
-      wrap.appendChild(ctx.h('button', {
-        class: 'v41-tool-btn tool-btn', type: 'button', 'aria-disabled': 'true',
-        title: ctx.t('cdr.tool_table_hint'),
-      }, ctx.glyph('table')));
-      host.appendChild(wrap);
-      continue;
-    }
+    const wrap = ctx.h('div', { class: 'cdr-slot', dataset: { slot: String(i) } });
     let fly = null;
     let holdTimer = null;
     const showFly = () => { if (fly && fly.querySelector('.tool-btn')) fly.hidden = false; };
@@ -306,6 +317,7 @@ export function mount(ctx) {
   bind('#cdr-prop-copyprops', () => ctx.openCopyProps());
   bind('#cdr-multi-copyprops', () => ctx.openCopyProps());
   bind('#cdr-prop-align', () => ctx.switchDocker('align'));
+  bind('#cdr-prop-transform', () => ctx.switchDocker('transform'));
   bind('#cdr-multi-group', () => ctx.groupSelection());
   bind('#cdr-multi-ungroup', () => ctx.ungroupSelection());
   bind('#cdr-tool-nocolor', () => ctx.applyPaletteColor(null, 'fill'));
