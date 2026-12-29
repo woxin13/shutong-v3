@@ -18,29 +18,60 @@ import {
 import { openTableStyleGallery } from './tablestyle.js';
 import { fitZoom } from './zoom_wheel.js';
 import {
-  openDedupModal, openHideMenu, openProtectModal, openSparkModal, sparkContextMenu,
-  openSelectionPane,
+  openDedupModal, openHideMenu, openProtectModal, openUnprotectModal, openSparkModal,
+  sparkContextMenu, openSelectionPane, PROTECT_ALLOW_BITS,
 } from './modals.js';
 
-export { ACT_LABELS, buildRibbon, buildTabRow, buildGroups, switchRibbonTab, filterRibbonControls, getActiveRibbonTab, RIBBON_TABS, RIBBON_TAB_ALL } from './ribbon.js';
+export { ACT_LABELS, buildRibbon, buildTabRow, buildGroups, switchRibbonTab, filterRibbonControls, getActiveRibbonTab, RIBBON_TABS, RIBBON_TAB_ALL, decorateControl, wpsRibbon, wpsIconCount } from './ribbon.js';
 
-/** Acts blocked while the result sheet is protected (§3.1.5 / §8.5). */
-export const PROTECTED_DISABLED_ACTS = new Set([
-  'set', 'set_range', 'clear_range', 'insert_row', 'delete_row', 'insert_col', 'delete_col',
-  'undo', 'redo', 'qat-undo', 'qat-redo', 'style', 'valid', 'validation', 'clear_validation',
-  'bold', 'italic', 'underline', 'color', 'fillcolor', 'align', 'align_left', 'align_center', 'align_right',
-  'valign_top', 'valign_middle', 'valign_bottom', 'font', 'font_size', 'font_inc', 'font_dec',
-  'wrap', 'indent_inc', 'indent_dec', 'merge', 'numfmt',
-  'numfmt-ccy', 'numfmt-percent', 'numfmt-thousands', 'numfmt-dec-inc', 'numfmt-dec-dec',
-  'border', 'cf', 'style_gallery', 'insert_chart', 'spark', 'spark-add', 'spark-edit', 'spark-remove',
-  'protection', 'protect', 'sort_asc', 'sort_desc', 'sort_multi', 'filter', 'clear_filter',
+/** V6.2 E1 protection allow bits (mirrors src/model.rs PROTECT_ALLOW_*). */
+export const PROTECT_BITS = {
+  SELECT_LOCKED: 0x01, SELECT_UNLOCKED: 0x02, FORMAT_CELLS: 0x04, INSERT: 0x08,
+  DELETE: 0x10, SORT: 0x20, AUTOFILTER: 0x40, PROTECT_UNDO: 0x80,
+  DEFAULT: 0x03,
+};
+
+/** Acts whose backend guard is op=0 (always rejected while protected, regardless of allow bits). */
+const ALWAYS_PROTECTED_DISABLED = [
+  'set', 'set_range', 'clear_range', 'undo', 'redo', 'qat-undo', 'qat-redo', 'protection', 'protect',
   'fill_down', 'fill_right', 'series', 'clear', 'dedup', 'paste', 'paste_options', 'paste_values',
-  'cut', 'painter', 'transpose', 'copy_visible_rows', 'autosum', 'freeze', 'freeze_quick', 'split',
-  'comment', 'comment_new', 'comment_edit', 'comment_delete', 'link', 'link_delete', 'name_define',
-  'format_cells', 'row_height', 'col_width', 'hide_rows', 'hide_cols', 'unhide_rows', 'unhide_cols',
-  'auto_fit', 'dimensions_reset', 'pivot_create', 'split_text',
-  'table_style', 'table_style_clear', 'border_paint', 'border_paint_erase',
-]);
+  'cut', 'painter', 'transpose', 'copy_visible_rows', 'autosum',
+];
+
+/** Acts gated by each allow bit (aligned with src/cmd.rs ensure_editable op mapping). */
+const ACTS_BY_BIT = {
+  [PROTECT_BITS.FORMAT_CELLS]: [
+    'style', 'valid', 'validation', 'clear_validation',
+    'bold', 'italic', 'underline', 'color', 'fillcolor', 'align', 'align_left', 'align_center', 'align_right',
+    'valign_top', 'valign_middle', 'valign_bottom', 'font', 'font_size', 'font_inc', 'font_dec',
+    'wrap', 'indent_inc', 'indent_dec', 'merge', 'numfmt', 'text_rotation', 'vertical_text',
+    'numfmt-ccy', 'numfmt-percent', 'numfmt-thousands', 'numfmt-dec-inc', 'numfmt-dec-dec',
+    'border', 'cf', 'style_gallery', 'border_paint', 'border_paint_erase',
+    'insert_chart', 'spark', 'spark-add', 'spark-edit', 'spark-remove',
+    'comment', 'comment_new', 'comment_edit', 'comment_delete', 'link', 'link_delete', 'name_define',
+    'format_cells', 'row_height', 'col_width', 'hide_rows', 'hide_cols', 'unhide_rows', 'unhide_cols',
+    'auto_fit', 'dimensions_reset', 'pivot_create', 'split_text', 'table_style', 'table_style_clear',
+    'freeze', 'freeze_quick', 'split',
+  ],
+  [PROTECT_BITS.INSERT]: ['insert_row', 'insert_col'],
+  [PROTECT_BITS.DELETE]: ['delete_row', 'delete_col'],
+  [PROTECT_BITS.SORT]: ['sort_asc', 'sort_desc', 'sort_multi'],
+  [PROTECT_BITS.AUTOFILTER]: ['filter', 'clear_filter'],
+};
+
+/** Compute the exact disabled act set for a given allow bitmask (default 0b0011 = V6.1 baseline). */
+export function disabledActsForAllow(allow = PROTECT_BITS.DEFAULT) {
+  const bits = Number(allow) || 0;
+  const out = new Set(ALWAYS_PROTECTED_DISABLED);
+  for (const [bit, acts] of Object.entries(ACTS_BY_BIT)) {
+    const mask = Number(bit);
+    if ((bits & mask) !== mask) for (const act of acts) out.add(act);
+  }
+  return out;
+}
+
+/** Legacy baseline disabled set (allow=0x03) — equivalent to V6.1 PROTECTED_DISABLED_ACTS. */
+export const PROTECTED_DISABLED_ACTS = disabledActsForAllow(PROTECT_BITS.DEFAULT);
 
 const NUMFMT_BY_ACT = {
   'numfmt-ccy': '¥#,##0.00', 'numfmt-percent': '0.00%', 'numfmt-thousands': '#,##0',
@@ -60,9 +91,12 @@ export function makeActions(ctx = {}) {
     if (!fn) { xlErrors.push('[xl] missing handler: ' + act); toast(t('xl.err_missing_handler') + ': ' + act, 'err'); return null; }
     return fn(el);
   };
+  const allowBits = () => Number(get().protectAllow ?? PROTECT_BITS.DEFAULT) || 0;
   const apply = (patchObj) => {
     const st = get();
-    if (st.protected) { toast(t('xl.protect_guard'), 'err'); return Promise.resolve(null); }
+    if (st.protected && ctx.mode !== 'raw' && !(allowBits() & PROTECT_BITS.FORMAT_CELLS)) {
+      toast(t('xl.protect_guard'), 'err'); return Promise.resolve(null);
+    }
     const nr = st.nr || { r0: 1, c0: 1, r1: 1, c1: 1 };
     return ctx.applyStyle ? ctx.applyStyle(patchObj, nr) : ctx.callPatch?.(
       ctx.mode === 'raw' ? 'raw_style' : 'editor_style',
@@ -144,7 +178,7 @@ export function makeActions(ctx = {}) {
   });
   const doDedup = guard(() => {
     const st = get();
-    if (st.protected) { toast(t('xl.protect_guard'), 'err'); return; }
+    if (st.protected && ctx.mode !== 'raw') { toast(t('xl.protect_guard'), 'err'); return; }
     openDedupModal({
       cols: st.cols || [], nr: st.nr || { r0: 1, c0: 1, r1: 1, c1: 1 },
       onApply: (keyCols, hasHeader) => {
@@ -161,7 +195,7 @@ export function makeActions(ctx = {}) {
   const doSpark = guard((existing = null) => {
     const st = get();
     if (ctx.mode === 'raw') { toast(t('xl.err_not_supported'), 'warn'); return; }
-    if (st.protected) { toast(t('xl.protect_guard'), 'err'); return; }
+    if (st.protected && !(allowBits() & PROTECT_BITS.FORMAT_CELLS)) { toast(t('xl.protect_guard'), 'err'); return; }
     openSparkModal({
       cols: st.cols || [], nr: st.nr || { r0: 1, c0: 1, r1: 1, c1: 1 }, existing,
       onApply: (args) => {
@@ -169,14 +203,16 @@ export function makeActions(ctx = {}) {
         if (!rc) { toast(t('xl.spark_invalid'), 'warn'); return; }
         let c = 0; for (const ch of rc[1].toUpperCase()) c = c * 26 + (ch.charCodeAt(0) - 64);
         const r = Number(rc[2]);
+        const payload = {
+          r, c, range: args.range, kind: args.kind, color: args.color, markers: args.markers,
+          opts: { show_axes: !!args.show_axes, high_low: !!args.high_low },
+        };
         if (existing && existing.id) {
           wrapPromise(patchCall('editor_spark_remove', { id: existing.id }), () => {
-            wrapPromise(patchCall('editor_spark_add', { r, c, range: args.range, kind: args.kind, color: args.color, markers: args.markers }),
-              () => toast(t('xl.spark_done'), 'ok'));
+            wrapPromise(patchCall('editor_spark_add', payload), () => toast(t('xl.spark_done'), 'ok'));
           });
         } else {
-          wrapPromise(patchCall('editor_spark_add', { r, c, range: args.range, kind: args.kind, color: args.color, markers: args.markers }),
-            () => toast(t('xl.spark_done'), 'ok'));
+          wrapPromise(patchCall('editor_spark_add', payload), () => toast(t('xl.spark_done'), 'ok'));
         }
       },
     });
@@ -381,24 +417,27 @@ export function makeActions(ctx = {}) {
     })),
     'zoom_panel': guard((el) => xlHandlers['zoom-panel'](el)),
 
-    /* ---- E6 protection ---- */
+    /* ---- E1 protection (password + allow bitmask) ---- */
     'protect': guard(() => {
       const st = get();
       if (st.protected) { toast(t('xl.protect_done'), 'info'); return; }
-      openProtectModal({ onConfirm: () => {
-        wrapPromise(patchCall('editor_sheet_protect', { on: true }), () => {
-          ctx.setProtected?.(true);
+      openProtectModal({ onConfirm: ({ password, allow }) => {
+        wrapPromise(patchCall('editor_sheet_protect', { on: true, password: String(password || ''), allow: Number(allow) || 0 }), (pt) => {
+          ctx.setProtected?.(true, pt && pt.protect_allow !== undefined ? pt.protect_allow : allow);
           ctx.syncDisabled?.();
           toast(t('xl.protect_done'), 'ok');
         });
       } });
     }),
     'unprotect': guard(() => {
-      wrapPromise(patchCall('editor_sheet_protect', { on: false }), () => {
-        ctx.setProtected?.(false);
-        ctx.syncDisabled?.();
-        toast(t('xl.protect_unprotected'), 'ok');
-      });
+      const doUnprotect = (password) => wrapPromise(
+        patchCall('editor_sheet_protect', { on: false, password: String(password || '') }), () => {
+          ctx.setProtected?.(false, PROTECT_BITS.DEFAULT);
+          ctx.syncDisabled?.();
+          toast(t('xl.protect_unprotected'), 'ok');
+        });
+      if (get().protectHash) openUnprotectModal({ onConfirm: doUnprotect });
+      else doUnprotect('');
     }),
 
     /* ---- E7 sparklines ---- */
@@ -443,6 +482,35 @@ export function makeActions(ctx = {}) {
       ['xl.act_align_center', 'align-center', () => apply({ align: 'center' })],
       ['xl.act_align_right', 'align-right', () => apply({ align: 'right' })],
     ])),
+    /* ---- V6.2 E2 text direction / vertical text ---- */
+    'text_rotation': guard((el) => {
+      const st = activeSt();
+      const inp = h('input', { class: 'input', type: 'number', min: '-45', max: '180', step: '1',
+        value: String(Number(st.text_rotation) || 0), dataset: { act: 'text-rotation-input' } });
+      const err = h('div', { class: 'xl-err' }, '');
+      const commit = (deg) => {
+        const n = Number(deg);
+        if (!Number.isFinite(n) || (n !== -45 && (n < 0 || n > 180))) { err.textContent = t('xl.rot_invalid'); return; }
+        closePopover();
+        wrapPromise(apply({ text_rotation: n, vertical_text: false }), () => toast(t('xl.rot_applied'), 'ok'));
+      };
+      const presets = [0, 45, 90, 135, -45];
+      openPopover(el || ctx.activeAnchor || document.body, h('div', { class: 'xl-popover', style: { padding: '8px' } },
+        h('div', { style: { fontWeight: 600, marginBottom: '6px' } }, t('xl.rot_title')),
+        h('div', { class: 'xl-menu' }, presets.map((deg) => h('button', {
+          class: 'ed-mi', type: 'button', dataset: { act: 'text-rotation-pick', deg: String(deg) },
+          onclick: () => commit(deg),
+        }, deg + '°'))),
+        h('div', { style: { marginTop: '6px' } }, t('xl.rot_custom')),
+        h('div', { class: 'xl_form_inline', style: { marginTop: '4px' } }, inp,
+          h('button', { class: 'ed-btn', type: 'button', dataset: { act: 'text-rotation-apply' }, onclick: () => commit(inp.value) }, t('common.ok'))),
+        err), { width: 175 });
+    }),
+    'vertical_text': guard(() => {
+      const next = !activeSt().vertical_text;
+      wrapPromise(apply({ vertical_text: next, ...(next ? { text_rotation: 0 } : {}) }),
+        () => toast(t('xl.rot_applied'), 'ok'));
+    }),
     'indent_inc': guard(() => apply({ indent: clamp((Number(activeSt().indent) || 0) + 1, 0, 5) })),
     'indent_dec': guard(() => apply({ indent: clamp((Number(activeSt().indent) || 0) - 1, 0, 5) })),
     'valign_top': guard(() => apply({ valign: 'top' })),
@@ -481,6 +549,7 @@ export function makeActions(ctx = {}) {
       ['xl.clear_formats', 'clear-formats', () => wrapPromise(apply({
         bold: false, italic: false, underline: false, wrap: false, indent: 0, valign: '',
         font: '', font_size: 0, color: '', bg: '', align: '', numfmt: '',
+        text_rotation: 0, vertical_text: false,
         borders: [false, false, false, false],
       }), () => toast(t('xl.clear_done'), 'ok'))],
       ['xl.clear_all', 'clear-all', () => {
@@ -650,10 +719,12 @@ export function makeActions(ctx = {}) {
     catch (err) { xlErrors.push(String(err && err.stack || err)); toast(A.errText(err), 'err'); }
   }
 
-  /** Active disabled acts (protected mode only; U131/U192 registers these as legal exceptions). */
-  function disabledRegistry() {
+  /** Active disabled acts by protect_allow bitmask (protected mode only; U131/U192 legal exceptions). */
+  function disabledRegistry(allow) {
     const isProtected = ctx.getState ? !!get().protected : !!ctx.protected;
-    return isProtected ? new Set(PROTECTED_DISABLED_ACTS) : new Set();
+    if (!isProtected) return new Set();
+    const bits = allow === undefined ? (get().protectAllow ?? PROTECT_BITS.DEFAULT) : allow;
+    return disabledActsForAllow(bits);
   }
 
   function syncDisabled(root = document) {

@@ -110,6 +110,9 @@ pub struct AppInner {
     pub pending_charts: Vec<crate::model::SheetChart>,
     /// V6.0 E6/E7: single-sheet protection / sparklines staged before `edit` exists.
     pub pending_protected: bool,
+    /// V6.2 E1: single-sheet protection password hash / allow mask staged with pending_protected.
+    pub pending_protect_hash: String,
+    pub pending_protect_allow: u32,
     pub pending_sparklines: Vec<crate::model::SheetSpark>,
     /// V6.1 E1/E2: single-sheet hidden dims / table styles staged before `edit` exists.
     pub pending_hidden: crate::model::HiddenDims,
@@ -142,6 +145,8 @@ impl AppInner {
             && self.pending_col_widths.is_empty() && self.pending_row_heights.is_empty()
             && self.pending_pivot.is_none() && self.pending_charts.is_empty()
             && !self.pending_protected && self.pending_sparklines.is_empty()
+            && self.pending_protect_hash.is_empty()
+            && self.pending_protect_allow == crate::model::PROTECT_ALLOW_DEFAULT
             && self.pending_hidden.rows.is_empty() && self.pending_hidden.cols.is_empty()
             && self.pending_table_formats.is_empty();
         if empty { return; }
@@ -158,6 +163,10 @@ impl AppInner {
             if let Some(p) = &self.pending_pivot { sm.pivot = Some(p.clone()); }
             if !self.pending_charts.is_empty() { sm.charts = self.pending_charts.clone(); }
             if self.pending_protected { sm.protected = true; }
+            if !self.pending_protect_hash.is_empty() { sm.protect_hash = self.pending_protect_hash.clone(); }
+            if self.pending_protect_allow != crate::model::PROTECT_ALLOW_DEFAULT {
+                sm.protect_allow = self.pending_protect_allow;
+            }
             if !self.pending_sparklines.is_empty() { sm.sparklines = self.pending_sparklines.clone(); }
             if has_v61 {
                 if let Ok(h) = sm.normalize_hidden(&ph.rows, &ph.cols) { sm.hidden = h; }
@@ -185,6 +194,8 @@ impl AppInner {
         self.pending_pivot = None;
         self.pending_charts.clear();
         self.pending_protected = false;
+        self.pending_protect_hash.clear();
+        self.pending_protect_allow = crate::model::PROTECT_ALLOW_DEFAULT;
         self.pending_sparklines.clear();
         self.pending_hidden = crate::model::HiddenDims::default();
         self.pending_table_formats.clear();
@@ -245,6 +256,8 @@ impl AppInner {
             pending_pivot: None,
             pending_charts: Vec::new(),
             pending_protected: false,
+            pending_protect_hash: String::new(),
+            pending_protect_allow: crate::model::PROTECT_ALLOW_DEFAULT,
             pending_sparklines: Vec::new(),
             pending_hidden: crate::model::HiddenDims::default(),
             pending_table_formats: Vec::new(),

@@ -787,6 +787,21 @@ pub struct SheetSpark {
     pub color: String,
     #[serde(default)]
     pub markers: bool,
+    /// V6.2 E3: draw horizontal / vertical axes (additive).
+    #[serde(default)]
+    pub show_axes: bool,
+    /// V6.2 E3: highlight highest / lowest points (additive).
+    #[serde(default)]
+    pub high_low: bool,
+}
+
+/// V6.2 E3: `editor_spark_add` command input only (not persisted as a separate object).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct SparkOpts {
+    #[serde(default)]
+    pub show_axes: bool,
+    #[serde(default)]
+    pub high_low: bool,
 }
 
 /// V6.1 E1: 1-based hidden row / column indices (deduplicated, ascending).
@@ -874,6 +889,38 @@ pub struct ProjectOpen {
 // Editor (sheet)
 // ---------------------------------------------------------------------------
 
+// V6.2 E1: sheet protection allow-operation bitmask. Default `0b0011` equals the
+// V6.1 all-read-only semantics; `PROTECT_ALLOW_PROTECT_UNDO` is a synthetic internal
+// bit only OR-ed in when `editor_sheet_protect` explicitly receives `allow` (D-62-04).
+pub const PROTECT_ALLOW_SELECT_LOCKED: u32 = 0b000_0001;
+pub const PROTECT_ALLOW_SELECT_UNLOCKED: u32 = 0b000_0010;
+pub const PROTECT_ALLOW_FORMAT_CELLS: u32 = 0b000_0100;
+pub const PROTECT_ALLOW_INSERT: u32 = 0b000_1000;
+pub const PROTECT_ALLOW_DELETE: u32 = 0b001_0000;
+pub const PROTECT_ALLOW_SORT: u32 = 0b010_0000;
+pub const PROTECT_ALLOW_AUTOFILTER: u32 = 0b100_0000;
+pub const PROTECT_ALLOW_PROTECT_UNDO: u32 = 0b1000_0000;
+pub const PROTECT_ALLOW_DEFAULT: u32 = PROTECT_ALLOW_SELECT_LOCKED | PROTECT_ALLOW_SELECT_UNLOCKED;
+
+/// FNV-1a 32-bit checksum as 8 lowercase hex digits; empty password returns "".
+/// This is only a mistype guard, **not** cryptographic password protection.
+pub fn protect_hash_of(password: &str) -> String {
+    if password.is_empty() {
+        return String::new();
+    }
+    let mut h: u32 = 0x811c_9dc5;
+    for b in password.as_bytes() {
+        h ^= *b as u32;
+        h = h.wrapping_mul(0x0100_0193);
+    }
+    format!("{:08x}", h)
+}
+
+/// V6.2 E2: `-45` is allowed for diagonal text, everything else clamps to `0..=180`.
+pub fn normalize_rotation(v: i32) -> i32 {
+    if v == -45 { -45 } else { v.clamp(0, 180) }
+}
+
 /// Default border state: no borders (top / right / bottom / left).
 pub fn default_borders() -> [bool; 4] {
     [false; 4]
@@ -922,6 +969,12 @@ pub struct CellStyle {
     /// `0.0` = default; otherwise clamped to `8.0..=36.0`.
     #[serde(default)]
     pub font_size: f32,
+    /// V6.2 E2: `-45` or `0..=180` degrees (additive).
+    #[serde(default)]
+    pub text_rotation: i32,
+    /// V6.2 E2: `true` → `writing-mode:vertical-rl` (additive).
+    #[serde(default)]
+    pub vertical_text: bool,
 }
 
 /// V5.2 M5: one cell hyperlink.
@@ -1026,6 +1079,12 @@ pub struct EditorMeta {
     /// V6.0 E6: active sheet protection state (additive).
     #[serde(default)]
     pub protected: bool,
+    /// V6.2 E1: FNV-1a hex checksum of the protection password (`""` = none).
+    #[serde(default)]
+    pub protect_hash: String,
+    /// V6.2 E1: allowed operations bitmask (`PROTECT_ALLOW_DEFAULT` when absent).
+    #[serde(default)]
+    pub protect_allow: u32,
     /// V6.0 E7: inline sparklines for the active sheet (additive).
     #[serde(default)]
     pub sparklines: Vec<SheetSpark>,
@@ -1085,6 +1144,12 @@ pub struct EditorPage {
     /// V6.0 E6: active sheet protection state (additive).
     #[serde(default)]
     pub protected: bool,
+    /// V6.2 E1: protection password hash (`""` = none, additive).
+    #[serde(default)]
+    pub protect_hash: String,
+    /// V6.2 E1: allowed operations bitmask (additive).
+    #[serde(default)]
+    pub protect_allow: u32,
     /// V6.0 E7: inline sparklines for this sheet (additive).
     #[serde(default)]
     pub sparklines: Vec<SheetSpark>,
@@ -1155,6 +1220,12 @@ pub struct EditorPatch {
     /// V6.0 E6: active sheet protection state echoed on every patch.
     #[serde(default)]
     pub protected: bool,
+    /// V6.2 E1: protection password hash echoed on every patch (additive).
+    #[serde(default)]
+    pub protect_hash: String,
+    /// V6.2 E1: allowed operations bitmask echoed on every patch (additive).
+    #[serde(default)]
+    pub protect_allow: u32,
     /// V6.0 E7: inline sparklines echoed on every patch.
     #[serde(default)]
     pub sparklines: Vec<SheetSpark>,

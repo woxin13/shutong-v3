@@ -7,6 +7,9 @@ import {
   buildTitleBar, buildEditBar, buildStatusBar, buildSheetTabBar,
   buildBackstage, buildHelp, selectionSummary, formatSelectionSummary, zoomPanel, TAB_COLORS,
 } from './chrome.js';
+import { wpsIcon, ACT_ICON, BIG_ACTS, DROP_ACTS, wpsIconCount } from './wps_icons.js';
+
+export { wpsIcon, ACT_ICON, BIG_ACTS, DROP_ACTS, wpsIconCount };
 
 /** All data-act label keys (D-07: no hardcoded Chinese in controls). */
 export const ACT_LABELS = {
@@ -71,6 +74,13 @@ export const ACT_LABELS = {
   'sheet-color': 'xl.act_sheet_color', 'spark-add': 'xl.act_spark', 'spark-edit': 'xl.act_spark_edit',
   'spark-remove': 'xl.act_spark_remove', 'status-ready': 'xl.act_status_ready',
   'zoom-range': 'editor.status_zoom', 'drawer-close': 'xl.act_drawer_close',
+  /* V6.2 E2 + iconized label keys */
+  text_rotation: 'xl.act_text_rotation', vertical_text: 'xl.act_vertical_text',
+  insert_chart: 'xl.d7_insert_chart', export_workbook: 'xl.d7_export_workbook',
+  func: 'editor.func', 'margin_normal': 'xl.act_margin_normal', 'margin_narrow': 'xl.act_margin_narrow',
+  'margin_wide': 'xl.act_margin_wide', 'orient_portrait': 'xl.act_orient_portrait',
+  'orient_landscape': 'xl.act_orient_landscape', 'paper_a4': 'xl.act_paper_a4',
+  'paper_letter': 'xl.act_paper_letter', 'paper_a3': 'xl.act_paper_a3',
 };
 
 /** 7 legacy .editor-ribbon-tab definitions (42 groups across all tabs). */
@@ -91,6 +101,7 @@ export const RIBBON_TABS = [
       { act: 'valign_top' }, { act: 'valign_middle' }, { act: 'valign_bottom' },
       { act: 'align_left' }, { act: 'align_center' }, { act: 'align_right' },
       { act: 'indent_dec' }, { act: 'indent_inc' }, { act: 'wrap' },
+      { act: 'text_rotation' }, { act: 'vertical_text' },
       { act: 'merge', editorOnly: true }, { act: 'align', rawOnly: true },
     ] },
     { labelKey: 'xl.grp_number', controls: [
@@ -261,6 +272,45 @@ export function buildTabRow(ctx = {}) {
   return tabs;
 }
 
+/** Strip trailing dropdown glyph; WPS uses the .xl-wps-btn__drop CSS arrow instead. */
+function plainLabel(label) { return String(label || '').replace(/[▾▽▼]\s*$/, ''); }
+
+/**
+ * V6.2 X-2 / D-62-01: additive WPS iconization without changing element identity,
+ * data-act, xlInline, onclick or disabled state.
+ * - BUTTON -> .xl-wps-btn (36px/22px) or .xl-wps-mini (24px/16px) + .xl-ico + .xl-ico-label
+ * - INPUT / composite (.ed-numfmt-wrap / .ed-seg) -> .xl-wps-ctl sibling wrapper, never inject into input
+ * - SELECT -> untouched semantics, styled to 28px in CSS
+ */
+export function decorateControl(el, act, ctx = {}) {
+  if (!el || el.nodeType !== 1) return el;
+  const [iconKey, accent] = ACT_ICON[act] || ['chevron_down', 'var(--xl-icon)'];
+  const isBig = BIG_ACTS.has(act);
+  const isDrop = DROP_ACTS.has(act);
+  const fallbackKey = ctx.labelKey || ACT_LABELS[act] || 'xl.act_fallback';
+  const label = plainLabel(t(fallbackKey));
+  const ico = (size) => h('span', { class: 'xl-ico', html: wpsIcon(iconKey, { size, accent }) });
+  const tag = el.tagName;
+
+  if (tag === 'BUTTON') {
+    if (el.dataset.wpsDecorated === '1') return el;
+    el.dataset.wpsDecorated = '1';
+    el.classList.add(isBig ? 'xl-wps-btn' : 'xl-wps-mini');
+    el.classList.remove('xl-big');
+    if (isDrop) el.classList.add('xl-wps-btn__drop');
+    if (!el.title) el.title = label;
+    el.replaceChildren(ico(isBig ? 22 : 16), h('span', { class: 'xl-ico-label' }, label));
+    return el;
+  }
+  if (tag === 'INPUT' || tag === 'SELECT' || el.classList.contains('ed-numfmt-wrap') || el.classList.contains('ed-seg')) {
+    if (el.parentElement && el.parentElement.classList.contains('xl-wps-ctl')) return el.parentElement;
+    const wrap = h('span', { class: 'xl-wps-ctl' + (isDrop ? ' xl-wps-btn__drop' : '') },
+      ico(16), el, h('span', { class: 'xl-ico-label' }, label));
+    return wrap;
+  }
+  return el;
+}
+
 /** Build one control: reuse ctx.controls[act] original element, else synthesize a .ed-btn. */
 function makeControl(c, ctx, placed) {
   const orig = ctx.controls && ctx.controls[c.act];
@@ -270,17 +320,32 @@ function makeControl(c, ctx, placed) {
       // Original inline-bound controls keep their own onclick; mark to avoid double dispatch.
       if (orig.hasAttribute('data-act')) orig.dataset.xlInline = '1';
     }
-    return orig;
+    return decorateControl(orig, c.act, { labelKey: c.labelKey });
   }
   const key = c.labelKey || ACT_LABELS[c.act] || c.act;
-  const label = t(key);
+  const label = plainLabel(t(key));
   const btn = h('button', {
     class: c.cls ? `ed-btn ${c.cls}` : 'ed-btn',
     type: 'button',
     dataset: { act: c.act },
     title: label,
   }, label);
-  return btn;
+  return decorateControl(btn, c.act, { labelKey: c.labelKey });
+}
+
+/** Read-only WPS ribbon metrics for the __editor / __rawEditor debug contract. */
+export function wpsRibbon(root = document) {
+  const scope = root && root.classList && root.classList.contains('editor-drawer')
+    ? root : (root && root.querySelector ? (root.querySelector('.editor-drawer') || root) : document);
+  const btns = Array.from(scope.querySelectorAll('.ed-btn.xl-wps-btn'));
+  const svgCount = scope.querySelectorAll('.xl-ico svg').length;
+  const heights = btns.map((b) => Math.round(b.getBoundingClientRect().height)).filter((h) => h > 0);
+  return {
+    bigButtonCount: btns.length,
+    svgCount,
+    minH: heights.length ? Math.min(...heights) : 0,
+    maxH: heights.length ? Math.max(...heights) : 0,
+  };
 }
 
 /** ③ All ribbon group panels; hidden toggled by switchRibbonTab. */

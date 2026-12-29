@@ -264,6 +264,11 @@ pub fn build_doc(inner: &AppInner) -> Value {
                 if let Some(p) = &s.pivot { sv["pivot"] = p.clone(); }
                 if !s.charts.is_empty() { sv["charts"] = json!(s.charts); }
                 if s.protected { sv["protected"] = json!(true); }
+                // V6.2 E1: additive password checksum / allow-operation bitmask.
+                if !s.protect_hash.is_empty() { sv["protect_hash"] = json!(s.protect_hash); }
+                if s.protect_allow != crate::model::PROTECT_ALLOW_DEFAULT {
+                    sv["protect_allow"] = json!(s.protect_allow);
+                }
                 if !s.sparklines.is_empty() { sv["sparklines"] = json!(s.sparklines); }
                 // V6.1 E1/E2: per-sheet hidden dims and table styles (only when non-empty).
                 if !s.hidden.rows.is_empty() || !s.hidden.cols.is_empty() {
@@ -288,7 +293,8 @@ pub fn build_doc(inner: &AppInner) -> Value {
             let has_charts = !sm.charts.is_empty();
             let has_v60 = sm.protected || !sm.sparklines.is_empty();
             let has_v61 = !sm.hidden.rows.is_empty() || !sm.hidden.cols.is_empty() || !sm.table_formats.is_empty();
-            if has_ann || has_pivot || has_charts || has_v60 || has_v61 {
+            let has_v62_prot = !sm.protect_hash.is_empty() || sm.protect_allow != crate::model::PROTECT_ALLOW_DEFAULT;
+            if has_ann || has_pivot || has_charts || has_v60 || has_v61 || has_v62_prot {
                 if let Some(obj) = doc.as_object_mut() {
                     if has_ann {
                         obj.insert("comments".to_string(), comments_json(&sm.comments));
@@ -306,6 +312,11 @@ pub fn build_doc(inner: &AppInner) -> Value {
                     }
                     // V6.0 E6/E7: single-sheet protection / sparklines (additive).
                     if sm.protected { obj.insert("protected".to_string(), json!(true)); }
+                    // V6.2 E1: write only non-empty password hash / non-default allow mask.
+                    if !sm.protect_hash.is_empty() { obj.insert("protect_hash".to_string(), json!(sm.protect_hash)); }
+                    if has_v62_prot && sm.protect_allow != crate::model::PROTECT_ALLOW_DEFAULT {
+                        obj.insert("protect_allow".to_string(), json!(sm.protect_allow));
+                    }
                     if !sm.sparklines.is_empty() { obj.insert("sparklines".to_string(), json!(sm.sparklines)); }
                     // V6.1 E1/E2: single-sheet hidden dims / table formats (additive).
                     if !sm.hidden.rows.is_empty() || !sm.hidden.cols.is_empty() {
@@ -468,6 +479,8 @@ fn sheet_from_doc(v: &Value) -> Option<sheet::SheetModel> {
     }
     // V6.0 E6/E7: protection state and inline sparklines (V1.4 projects have neither).
     if let Some(p) = v.get("protected").and_then(|x| x.as_bool()) { sm.protected = p; }
+    sm.protect_hash = parse_protect_hash(v.get("protect_hash"));
+    sm.protect_allow = parse_protect_allow(v.get("protect_allow"));
     if let Some(sp) = v.get("sparklines") {
         if let Ok(x) = serde_json::from_value::<Vec<crate::model::SheetSpark>>(sp.clone()) { sm.sparklines = x; }
     }
@@ -480,6 +493,24 @@ fn sheet_from_doc(v: &Value) -> Option<sheet::SheetModel> {
         sm.table_formats = sm.normalize_table_formats(&parse_table_formats(tf));
     }
     Some(sm)
+}
+
+/// V6.2 E1: accept only 8 lowercase hex digits; anything else means "no password".
+fn parse_protect_hash(v: Option<&Value>) -> String {
+    let s = v.and_then(|x| x.as_str()).unwrap_or("");
+    if s.len() == 8 && s.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()) {
+        s.to_string()
+    } else {
+        String::new()
+    }
+}
+
+/// V6.2 E1: clamp a persisted allow mask to the 8 defined bits, default `0b0011`.
+fn parse_protect_allow(v: Option<&Value>) -> u32 {
+    match v.and_then(|x| x.as_u64()) {
+        Some(bits) => (bits as u32).clamp(0, 0xFF),
+        None => crate::model::PROTECT_ALLOW_DEFAULT,
+    }
 }
 
 /// V6.0 E3: normalise a persisted tab colour (empty or `#RRGGBB`).
@@ -769,6 +800,8 @@ pub fn open_from_doc(inner: &mut AppInner, doc: &Value, project_path: &str, data
     inner.pending_pivot = None;
     inner.pending_charts.clear();
     inner.pending_protected = false;
+    inner.pending_protect_hash.clear();
+    inner.pending_protect_allow = crate::model::PROTECT_ALLOW_DEFAULT;
     inner.pending_sparklines.clear();
     inner.pending_hidden = HiddenDims::default();
     inner.pending_table_formats.clear();
@@ -797,6 +830,9 @@ pub fn open_from_doc(inner: &mut AppInner, doc: &Value, project_path: &str, data
         if let Some(p) = doc.get("protected").and_then(|v| v.as_bool()) {
             inner.pending_protected = p;
         }
+        // V6.2 E1: password hash / allow mask (lenient; additive).
+        inner.pending_protect_hash = parse_protect_hash(doc.get("protect_hash"));
+        inner.pending_protect_allow = parse_protect_allow(doc.get("protect_allow"));
         if let Some(sp) = doc.get("sparklines") {
             inner.pending_sparklines = serde_json::from_value::<Vec<crate::model::SheetSpark>>(sp.clone()).unwrap_or_default();
         }
@@ -806,6 +842,8 @@ pub fn open_from_doc(inner: &mut AppInner, doc: &Value, project_path: &str, data
         let pp = inner.pending_pivot.clone();
         let pc = inner.pending_charts.clone();
         let pprot = inner.pending_protected;
+        let phash = inner.pending_protect_hash.clone();
+        let pallow = inner.pending_protect_allow;
         let psp = inner.pending_sparklines.clone();
         let ph = inner.pending_hidden.clone();
         let ptf = inner.pending_table_formats.clone();
@@ -817,6 +855,8 @@ pub fn open_from_doc(inner: &mut AppInner, doc: &Value, project_path: &str, data
             if let Some(p) = pp { sm.pivot = Some(p); }
             if !pc.is_empty() { sm.charts = pc; }
             if pprot { sm.protected = true; }
+            if !phash.is_empty() { sm.protect_hash = phash; }
+            if pallow != crate::model::PROTECT_ALLOW_DEFAULT { sm.protect_allow = pallow; }
             if !psp.is_empty() { sm.sparklines = psp; }
             if !ph.rows.is_empty() || !ph.cols.is_empty() {
                 if let Ok(x) = sm.normalize_hidden(&ph.rows, &ph.cols) { sm.hidden = x; }

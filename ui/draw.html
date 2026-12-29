@@ -450,6 +450,12 @@
           </div>
           <!-- 样式 -->
           <div class="v41-docker-page" data-docker-page="style">
+        <div class="v62-style-subs" role="tablist" aria-label="style sub tabs">
+          <button class="v62-style-sub is-on" type="button" data-docker-sub="fill" data-i18n="cdr.style_sub_fill"></button>
+          <button class="v62-style-sub" type="button" data-docker-sub="objstyle" data-i18n="cdr.style_sub_objstyle"></button>
+          <button class="v62-style-sub" type="button" data-docker-sub="colorstyle" data-i18n="cdr.style_sub_colorstyle"></button>
+        </div>
+        <div data-docker-sub-panel="fill">
         <div class="draw-group" id="grp-style" data-docker="style">
           <div class="draw-label" data-i18n="draw.stroke"></div>
           <div class="draw-row">
@@ -544,6 +550,35 @@
             </select>
           </div>
         </div>
+        </div>
+        <div class="v62-style-panel" data-docker-sub-panel="objstyle" id="v62-objstyle-panel" hidden>
+          <div class="draw-label" data-i18n="cdr.objstyle_title"></div>
+          <div class="v62-style-actions">
+            <button class="dbtn dbtn--sm" id="v62-os-create" type="button" data-i18n="cdr.objstyle_create"></button>
+            <button class="dbtn dbtn--sm" id="v62-os-apply" type="button" data-i18n="cdr.objstyle_apply"></button>
+            <button class="dbtn dbtn--sm" id="v62-os-update" type="button" data-i18n="cdr.objstyle_update"></button>
+            <button class="dbtn dbtn--sm" id="v62-os-delete" type="button" data-i18n="cdr.objstyle_delete"></button>
+          </div>
+          <div class="v62-style-actions">
+            <input type="text" id="v62-os-name" class="draw-text" data-i18n-placeholder="cdr.objstyle_name" placeholder="样式名称">
+            <button class="dbtn dbtn--sm" id="v62-os-rename" type="button" data-i18n="cdr.objstyle_rename"></button>
+          </div>
+          <div class="v62-style-list" id="v62-os-list"></div>
+        </div>
+        <div class="v62-style-panel" data-docker-sub-panel="colorstyle" id="v62-cs-panel" hidden>
+          <div class="draw-label" data-i18n="cdr.colorstyle_title"></div>
+          <div class="v62-style-actions">
+            <input type="text" id="v62-cs-name" class="draw-text" data-i18n-placeholder="cdr.colorstyle_name" placeholder="颜色名称">
+            <input type="color" id="v62-cs-color" value="#2e9e5b" class="draw-color">
+          </div>
+          <div class="v62-style-actions">
+            <button class="dbtn dbtn--sm" id="v62-cs-add" type="button" data-i18n="cdr.colorstyle_add"></button>
+            <button class="dbtn dbtn--sm" id="v62-cs-set" type="button" data-i18n="cdr.colorstyle_set"></button>
+            <button class="dbtn dbtn--sm" id="v62-cs-rename" type="button" data-i18n="cdr.colorstyle_rename"></button>
+            <button class="dbtn dbtn--sm" id="v62-cs-delete" type="button" data-i18n="cdr.colorstyle_delete"></button>
+          </div>
+          <div class="v62-style-list" id="v62-cs-list"></div>
+        </div>
           </div>
           <!-- 效果 -->
           <div class="v41-docker-page" data-docker-page="effects">
@@ -637,6 +672,87 @@
             <button class="dbtn dbtn--sm" id="v50-filter-add" type="button" data-i18n="draw.filter_add"></button>
             <button class="dbtn dbtn--sm" id="v50-filter-reset" type="button" data-i18n="draw.filter_reset"></button>
           </div>
+        </div>
+        <div class="draw-group" id="grp-v62-effects" data-docker="effects">
+          <div class="draw-label" data-i18n="cdr.effect_title_v62"></div>
+          <details class="v62-effect-fold" data-effect="envelope">
+            <summary data-i18n="cdr.effect_envelope"></summary>
+            <div class="v62-effect-body">
+              <div class="draw-row">
+                <label class="draw-check"><input type="checkbox" id="v62-fx-envelope-on"><span data-i18n="cdr.effect_enable"></span></label>
+                <button class="dbtn dbtn--sm" id="v62-fx-envelope-clear" type="button" data-i18n="cdr.effect_clear"></button>
+              </div>
+              <div class="draw-row">
+                <span class="draw-label" data-i18n="cdr.effect_rows"></span>
+                <input type="number" id="v62-fx-envelope-rows" class="draw-num" min="2" max="8" step="1" value="3">
+                <span class="draw-label" data-i18n="cdr.effect_cols"></span>
+                <input type="number" id="v62-fx-envelope-cols" class="draw-num" min="2" max="8" step="1" value="3">
+              </div>
+              <canvas id="v62-envelope-grid" class="v62-envelope-grid" width="220" height="112" title="拖拽控制点变形"></canvas>
+              <div class="v62-effect-hint" data-i18n="cdr.effect_drag_hint"></div>
+            </div>
+          </details>
+          <details class="v62-effect-fold" data-effect="perspective">
+            <summary data-i18n="cdr.effect_perspective"></summary>
+            <div class="v62-effect-body">
+              <div class="draw-row">
+                <label class="draw-check"><input type="checkbox" id="v62-fx-perspective-on"><span data-i18n="cdr.effect_enable"></span></label>
+                <button class="dbtn dbtn--sm" id="v62-fx-perspective-clear" type="button" data-i18n="cdr.effect_clear"></button>
+              </div>
+              <div class="draw-row">
+                <span class="draw-label" data-i18n="cdr.effect_skewx"></span>
+                <input type="number" id="v62-fx-perspective-skewx" class="draw-num" min="-45" max="45" step="1" value="0">
+                <span class="draw-label" data-i18n="cdr.effect_skewy"></span>
+                <input type="number" id="v62-fx-perspective-skewy" class="draw-num" min="-45" max="45" step="1" value="0">
+              </div>
+            </div>
+          </details>
+          <details class="v62-effect-fold" data-effect="contour">
+            <summary data-i18n="cdr.effect_contour"></summary>
+            <div class="v62-effect-body">
+              <div class="draw-row">
+                <label class="draw-check"><input type="checkbox" id="v62-fx-contour-on"><span data-i18n="cdr.effect_enable"></span></label>
+                <button class="dbtn dbtn--sm" id="v62-fx-contour-clear" type="button" data-i18n="cdr.effect_clear"></button>
+              </div>
+              <div class="draw-row">
+                <span class="draw-label" data-i18n="cdr.effect_steps"></span>
+                <input type="number" id="v62-fx-contour-steps" class="draw-num" min="1" max="20" step="1" value="3">
+                <span class="draw-label" data-i18n="cdr.effect_offset"></span>
+                <input type="number" id="v62-fx-contour-offset" class="draw-num" min="1" max="80" step="1" value="8">
+              </div>
+              <div class="draw-row">
+                <span class="draw-label" data-i18n="cdr.effect_direction"></span>
+                <select id="v62-fx-contour-dir" class="draw-sel">
+                  <option value="outer" data-i18n="cdr.effect_outer"></option>
+                  <option value="inner" data-i18n="cdr.effect_inner"></option>
+                </select>
+                <input type="color" id="v62-fx-contour-color" value="#2b6cb0" class="draw-color">
+              </div>
+            </div>
+          </details>
+          <details class="v62-effect-fold" data-effect="extrude">
+            <summary data-i18n="cdr.effect_extrude"></summary>
+            <div class="v62-effect-body">
+              <div class="draw-row">
+                <label class="draw-check"><input type="checkbox" id="v62-fx-extrude-on"><span data-i18n="cdr.effect_enable"></span></label>
+                <button class="dbtn dbtn--sm" id="v62-fx-extrude-clear" type="button" data-i18n="cdr.effect_clear"></button>
+              </div>
+              <div class="draw-row">
+                <span class="draw-label" data-i18n="cdr.effect_dx"></span>
+                <input type="number" id="v62-fx-extrude-dx" class="draw-num" min="-400" max="400" step="1" value="24">
+                <span class="draw-label" data-i18n="cdr.effect_dy"></span>
+                <input type="number" id="v62-fx-extrude-dy" class="draw-num" min="-400" max="400" step="1" value="18">
+              </div>
+              <div class="draw-row">
+                <span class="draw-label" data-i18n="cdr.effect_steps"></span>
+                <input type="number" id="v62-fx-extrude-steps" class="draw-num" min="1" max="20" step="1" value="6">
+                <span class="draw-label" data-i18n="cdr.effect_depth"></span>
+                <input type="number" id="v62-fx-extrude-depth" class="draw-num" min="0" max="1" step="0.05" value="0.35">
+                <span class="draw-label" data-i18n="cdr.effect_shade"></span>
+                <input type="number" id="v62-fx-extrude-shade" class="draw-num" min="0.1" max="1" step="0.05" value="0.72">
+              </div>
+            </div>
+          </details>
         </div>
           </div>
           <!-- 对齐 -->

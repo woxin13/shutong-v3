@@ -15,7 +15,7 @@ export function parseSparkRange(range = '') {
   const a = parseCellRef(hit[1]);
   const b = parseCellRef(hit[2]);
   if (!a || !b) return null;
-  return { r0: Math.min(a.r, b.r), c0: Math.min(a.c, b.c), r1: Math.max(a.r, b.r), c1: Math.max(a.c, b.c) };
+  return { r0: Math.min(a.r0, b.r0), c0: Math.min(a.c0, b.c0), r1: Math.max(a.r0, b.r0), c1: Math.max(a.c0, b.c0) };
 }
 
 /** Extract numeric evaluated values from the sheet's current display rows for a sparkline range. */
@@ -34,42 +34,69 @@ export function sparkValues(rowsData = [], range = '') {
   return out;
 }
 
-/** Inline SVG sparkline drawn inside its host .eg-cell (line or column, optional high/low markers). */
+/** V6.2 E2: single source for cell text rotation / vertical writing mode. */
+export function cellTextStyle(st = {}) {
+  const vertical = !!st.vertical_text;
+  let rotation = Math.trunc(Number(st.text_rotation) || 0);
+  if (!Number.isFinite(rotation)) rotation = 0;
+  if (rotation !== -45) rotation = Math.max(0, Math.min(180, rotation));
+  return { rotation: vertical ? 0 : rotation, vertical };
+}
+
+/** V6.2 E3: single-source inline SVG sparkline (line | column | winloss | stacked). */
 export function sparkSvg(sp, values = []) {
   if (!sp) return null;
   const vals = values.length ? values.slice(0, 64) : [0, 0];
   const color = /^#[0-9a-fA-F]{6}$/.test(sp.color || '') ? sp.color : '#107C41';
-  const min = Math.min(...vals, 0);
-  const max = Math.max(...vals, 1);
+  const kind = ['line', 'column', 'winloss', 'stacked'].includes(sp.kind) ? sp.kind : 'line';
+  const showAxes = !!sp.show_axes;
+  const highLow = !!(sp.high_low || sp.markers);
+  const series = kind === 'stacked'
+    ? vals.reduce((acc, v) => { acc.push((acc.length ? acc[acc.length - 1] : 0) + v); return acc; }, [])
+    : vals.slice();
+  const min = Math.min(...series, 0);
+  const max = Math.max(...series, (kind === 'line' || kind === 'column') ? 1 : 0) || 1;
   const span = max - min || 1;
-  const W = 100, H = 24, pad = 2;
+  const W = 100, H = 24, pad = showAxes ? 4 : 2;
   const yOf = (v) => H - pad - ((v - min) / span) * (H - pad * 2);
   const xOf = (i) => pad + (vals.length > 1 ? (i / (vals.length - 1)) * (W - pad * 2) : (W - pad * 2) / 2);
+  const bxOf = (i) => pad + ((i + 0.5) / vals.length) * (W - pad * 2);
   const svg = h('svg', {
     class: 'xl-spark', viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none',
-    'aria-hidden': 'true', dataset: { spark: String(sp.id || '') },
+    'aria-hidden': 'true', style: 'pointer-events:none',
+    dataset: { spark: String(sp.id || ''), kind, ...(showAxes ? { axes: '1' } : {}), ...(highLow ? { highlow: '1' } : {}) },
   });
-  if (sp.kind === 'column') {
-    const bw = Math.max(1.5, (W - pad * 2) / vals.length - 1);
-    vals.forEach((v, i) => {
-      const y = yOf(v);
-      svg.appendChild(h('rect', {
-        x: String(Math.max(pad, xOf(i) - bw / 2)), y: String(Math.min(y, H - pad)),
-        width: String(bw), height: String(Math.max(1, H - pad - Math.min(y, H - pad))),
-        fill: color, opacity: '0.88',
-      }));
-    });
-  } else {
+  if (kind === 'line') {
     const points = vals.map((v, i) => `${xOf(i).toFixed(1)},${yOf(v).toFixed(1)}`).join(' ');
     svg.appendChild(h('polyline', { points, fill: 'none', stroke: color, 'stroke-width': '1.6', 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
+  } else {
+    const bw = Math.max(1.5, (W - pad * 2) / vals.length - 1);
+    const base = yOf(0);
+    vals.forEach((v, i) => {
+      const top = yOf(series[i]);
+      const from = kind === 'stacked' ? yOf(i ? series[i - 1] : 0) : base;
+      const y = Math.min(top, from);
+      const hh = Math.max(1, Math.abs(top - from));
+      const neg = kind === 'winloss' ? v < 0 : series[i] < 0;
+      svg.appendChild(h('rect', {
+        x: String(Math.max(pad, bxOf(i) - bw / 2)), y: String(y.toFixed(1)),
+        width: String(bw.toFixed(1)), height: String(hh.toFixed(1)),
+        fill: neg ? '#C83E3E' : color, opacity: '0.88',
+      }));
+    });
   }
-  if (sp.markers && vals.length) {
+  if (showAxes) {
+    svg.appendChild(h('line', { x1: String(pad), y1: String(H - pad), x2: String(W - pad), y2: String(H - pad), stroke: '#9CA3AF', 'stroke-width': '0.8' }));
+    svg.appendChild(h('line', { x1: String(pad), y1: String(pad), x2: String(pad), y2: String(H - pad), stroke: '#9CA3AF', 'stroke-width': '0.8' }));
+  }
+  if (highLow && vals.length) {
     let hi = 0, lo = 0;
     vals.forEach((v, i) => { if (v > vals[hi]) hi = i; if (v < vals[lo]) lo = i; });
     for (const idx of new Set([hi, lo])) {
+      const cx = kind === 'line' ? xOf(idx) : bxOf(idx);
       svg.appendChild(h('circle', {
-        cx: String(xOf(idx).toFixed(1)), cy: String(yOf(vals[idx]).toFixed(1)),
-        r: '2.2', fill: idx === hi ? color : '#C42B1C', stroke: '#FFFFFF', 'stroke-width': '0.7',
+        cx: String(cx.toFixed(1)), cy: String(yOf(series[idx]).toFixed(1)),
+        r: '2.2', fill: idx === hi ? color : '#C83E3E', stroke: '#FFFFFF', 'stroke-width': '0.7',
       }));
     }
   }
@@ -106,6 +133,21 @@ export function applyCellExtras(cellEl, opts = {}) {
   if (font) cellEl.style.fontFamily = `"${font}","Segoe UI","Microsoft YaHei",sans-serif`;
   const fs = Number(st.font_size) || 0;
   if (fs >= 8 && fs <= 36) cellEl.style.fontSize = (fs * 1.333).toFixed(1) + 'px';
+
+  const { rotation, vertical } = cellTextStyle(st);
+  if (vertical) {
+    cellEl.dataset.vertical = '1';
+    delete cellEl.dataset.rotation;
+    cellEl.style.removeProperty('--xl-rotation');
+  } else if (rotation) {
+    cellEl.dataset.rotation = String(rotation);
+    delete cellEl.dataset.vertical;
+    cellEl.style.setProperty('--xl-rotation', rotation + 'deg');
+  } else {
+    delete cellEl.dataset.rotation;
+    delete cellEl.dataset.vertical;
+    cellEl.style.removeProperty('--xl-rotation');
+  }
 
   const sparks = Array.isArray(opts.sparklines) ? opts.sparklines : [];
   const sp = sparks.find((s) => Number(s.r) === Number(opts.r) && Number(s.c) === Number(opts.c));

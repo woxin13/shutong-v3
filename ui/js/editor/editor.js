@@ -27,7 +27,7 @@ import {
   openSheetRenameModal, openPivotModal, renderPivotView,
   openCommentModal, openLinkModal, openSortMultiModal, openNameManagerModal,
 } from './gridui.js';
-import { ACT_LABELS, RIBBON_TAB_ALL, getActiveRibbonTab, makeActions } from './xl/actions.js';
+import { ACT_LABELS, RIBBON_TAB_ALL, getActiveRibbonTab, makeActions, wpsIconCount, wpsRibbon } from './xl/actions.js';
 import { visWidths, visWidth, visOffsets, wrapRowHeight, hiddenSet, nextVisibleRow, nextVisibleCol } from './xl/geom.js';
 import { applyCellExtras } from './xl/grid_v6.js';
 import { sparkContextMenu, openHideMenu } from './xl/modals.js';
@@ -117,6 +117,8 @@ export async function openEditor() {
   let showFormulas = false;
   let sheetColors = Array.isArray(meta.workbook && meta.workbook.colors) ? meta.workbook.colors.slice() : [];
   let protectedSheet = !!meta.protected;
+  let protectAllow = Number(meta.protect_allow) || 0x03;
+  let protectHash = String(meta.protect_hash || '');
   let sparklines = Array.isArray(meta.sparklines) ? meta.sparklines.slice() : [];
   let autoSave = false;
   let qatItems = ['save', 'undo', 'redo'];
@@ -368,6 +370,7 @@ export async function openEditor() {
       visibleRows: filterState,
       printHidden: () => !!printOpts.printHidden,
       hidden: () => hidden,
+      sparklines: () => sparklines,
       onClose: () => { printPreviewState.active = false; },
     });
   };
@@ -479,6 +482,7 @@ export async function openEditor() {
     getState: () => ({
       nr: normRange(), sel, active, total, cols, rowsData, widths, hidden, showFormulas,
       sheetNames, sheetActive, sheetColors, sparklines, charts, protected: protectedSheet,
+      protectAllow, protectHash,
       autoSave, qatItems, viewMode, zoom: editorZoom, printOpts, showComments,
       snapGrid, snapShape, calcManual, selectedChartId,
       tableFormats, borderPaint: borderPaintMode, borderWidth,
@@ -489,7 +493,13 @@ export async function openEditor() {
     setZoom: setEditorZoom, setHidden,
     setAutoSave: (v) => { autoSave = !!v; ribbonCtx.syncAutoSave?.(autoSave); },
     setShowFormulas: (v) => { showFormulas = !!v; paintWindow(); paintSelection(); },
-    setProtected: (v) => { protectedSheet = !!v; statusCtx.syncLock(protectedSheet); },
+    setProtected: (v, allow) => {
+      protectedSheet = !!v;
+      if (allow === undefined) protectAllow = 0x03;
+      else protectAllow = Number(allow) || 0x03;
+      if (!v) protectHash = '';
+      statusCtx.syncLock(protectedSheet);
+    },
     syncDisabled: () => { xlActions?.syncDisabled(drawer); paintBadge(); },
     setViewMode: (m) => { viewMode = m; gridEl.classList.toggle('view-pagelayout', m === 'pagelayout'); gridEl.classList.toggle('view-pagebreak', m === 'pagebreak'); statusCtx.syncViewMode(m); },
     setPrintOpts: (p) => { printOpts = { ...printOpts, ...p }; },
@@ -622,6 +632,8 @@ export async function openEditor() {
       links = pg.links || {};
       charts = Array.isArray(pg.charts) ? pg.charts : [];
       if (pg.protected !== undefined) protectedSheet = !!pg.protected;
+      if (pg.protect_allow !== undefined) protectAllow = Number(pg.protect_allow) || 0x03;
+      if (pg.protect_hash !== undefined) protectHash = String(pg.protect_hash || '');
       if (Array.isArray(pg.sparklines)) sparklines = pg.sparklines.slice();
       statusCtx?.syncLock?.(protectedSheet);
       xlActions?.syncDisabled?.(drawer);
@@ -1239,6 +1251,8 @@ export async function openEditor() {
     patchInfo = { n_edits: pt.n_edits, undo_depth: pt.undo_depth, redo_depth: pt.redo_depth };
     if (Array.isArray(pt.validations)) validations = pt.validations;
     if (pt.protected !== undefined) protectedSheet = !!pt.protected;
+    if (pt.protect_allow !== undefined) protectAllow = Number(pt.protect_allow) || 0x03;
+    if (pt.protect_hash !== undefined) protectHash = String(pt.protect_hash || '');
     if (Array.isArray(pt.sparklines)) sparklines = pt.sparklines.slice();
     if (pt.hidden) adoptHidden(pt.hidden);
     if (Array.isArray(pt.table_formats)) {
@@ -1276,7 +1290,7 @@ export async function openEditor() {
   }
   /** V6.1 E2: apply/clear one table style over a 1-based inclusive range. */
   async function applyTableStyleAt(nr, styleId) {
-    if (protectedSheet) { toast(t('xl.protect_guard'), 'err'); return null; }
+    if (protectedSheet && !(protectAllow & 0x04)) { toast(t('xl.protect_guard'), 'err'); return null; }
     const id = styleId === null || styleId === undefined || styleId === '' ? null : Number(styleId);
     if (id !== null && (!Number.isInteger(id) || id < 0 || id > 11)) {
       toast(t('xl.err_table_style'), 'warn');
@@ -2630,6 +2644,9 @@ export async function openEditor() {
     sparkAdd: (args = {}) => callPatch('editor_spark_add', {
       r: args.r ?? 1, c: args.c ?? 1, range: args.range || 'A1:A5',
       kind: args.kind || 'line', color: args.color || '#107C41', markers: args.markers ?? false,
+      ...(args.opts || args.show_axes !== undefined || args.high_low !== undefined
+        ? { opts: { show_axes: !!(args.opts?.show_axes ?? args.show_axes), high_low: !!(args.opts?.high_low ?? args.high_low) } }
+        : {}),
     }),
     sparkRemove: (id) => callPatch('editor_spark_remove', { id: Number(id) }),
     // V6.1 E1–E3 additive debug hooks
@@ -2647,5 +2664,21 @@ export async function openEditor() {
       return borderWidth;
     },
     get xlErrors() { return xlActions ? xlActions.xlErrors.slice() : []; },
+    // V6.2 additive debug hooks (WPS iconization + E1 allow bits)
+    get wpsIconCount() { return wpsIconCount; },
+    wpsRibbon: () => wpsRibbon(drawer),
+    protectAllow: () => protectAllow,
+    setProtect: async (on, password = '', allow) => {
+      const args = { on: !!on, password: String(password || '') };
+      if (allow !== undefined) args.allow = Number(allow);
+      try {
+        const pt = await call('editor_sheet_protect', args);
+        return await applyPatchResult(pt);
+      } catch (e) {
+        const msg = String(e && e.message || e);
+        toast(/密码错误|工作表受保护/.test(msg) ? t('xl.protect_wrong_password') : A.errText(e), 'err');
+        return false;
+      }
+    },
   };
 }

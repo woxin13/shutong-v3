@@ -1225,7 +1225,7 @@ fn v60_sheet_protect_guard_all_write_paths_and_readonly() {
     }
     let meta = cmd::editor_open(v60_s(&st)).unwrap();
     assert!(!meta.protected);
-    let p = cmd::editor_sheet_protect(v60_s(&st), true).unwrap();
+    let p = cmd::editor_sheet_protect(v60_s(&st), true, None, None).unwrap();
     assert_eq!(p.protected, true);
     assert_eq!(st.inner.lock().unwrap().edit.as_ref().unwrap().protected, true);
 
@@ -1267,7 +1267,7 @@ fn v60_sheet_protect_guard_all_write_paths_and_readonly() {
         cmd::editor_chart_add(v60_s(&st), 1, 1, 420.0, 260.0, "bar".into(), "A1:B2".into(), String::new()),
         cmd::editor_chart_update(v60_s(&st), 1, json!({"title": "x"})),
         cmd::editor_chart_remove(v60_s(&st), 1),
-        cmd::editor_spark_add(v60_s(&st), 1, 3, "A1:A2".into(), "line".into(), "#FF0000".into(), None),
+        cmd::editor_spark_add(v60_s(&st), 1, 3, "A1:A2".into(), "line".into(), "#FF0000".into(), None, None),
         cmd::editor_spark_remove(v60_s(&st), 1),
         cmd::editor_hidden_set(v60_s(&st), vec![1], vec![]),
         cmd::editor_table_style_set(v60_s(&st), 1, 1, 2, 2, Some(3)),
@@ -1288,7 +1288,7 @@ fn v60_sheet_protect_guard_all_write_paths_and_readonly() {
     let _ = cmd::export_workbook_xlsx(v60_s(&st), Some(dir.to_str().unwrap().into()), Some("prot".into())).unwrap();
     let _ = cmd::sheet_switch(v60_s(&st), 0).unwrap();
 
-    assert_eq!(cmd::editor_sheet_protect(v60_s(&st), false).unwrap().protected, false);
+    assert_eq!(cmd::editor_sheet_protect(v60_s(&st), false, None, None).unwrap().protected, false);
     assert!(cmd::editor_set(v60_s(&st), 1, 1, "9".into()).unwrap().ok);
 }
 
@@ -1298,32 +1298,32 @@ fn v60_spark_add_remove_validation_and_row_remap() {
         vec!["1"], vec!["2"], vec!["3"], vec!["4"], vec!["5"], vec!["6"],
     ]);
     let _ = cmd::editor_insert_cols(v60_s(&st), 6, 2).unwrap();
-    let bad = cmd::editor_spark_add(v60_s(&st), 2, 3, "A1:C3".into(), "line".into(), "#FF0000".into(), None).unwrap_err();
+    let bad = cmd::editor_spark_add(v60_s(&st), 2, 3, "A1:C3".into(), "line".into(), "#FF0000".into(), None, None).unwrap_err();
     assert_eq!(bad.message, "迷你图数据范围无效（仅支持本表单行或单列，如 B2:B13）");
-    let bad = cmd::editor_spark_add(v60_s(&st), 2, 3, "Sheet1!A1:A5".into(), "line".into(), "#FF0000".into(), None).unwrap_err();
+    let bad = cmd::editor_spark_add(v60_s(&st), 2, 3, "Sheet1!A1:A5".into(), "line".into(), "#FF0000".into(), None, None).unwrap_err();
     assert_eq!(bad.message, "迷你图数据范围无效（仅支持本表单行或单列，如 B2:B13）");
-    let bad = cmd::editor_spark_add(v60_s(&st), 2, 3, "A1:A66".into(), "line".into(), "#FF0000".into(), None).unwrap_err();
+    let bad = cmd::editor_spark_add(v60_s(&st), 2, 3, "A1:A66".into(), "line".into(), "#FF0000".into(), None, None).unwrap_err();
     assert_eq!(bad.message, "迷你图数据范围不能超过 64 个点");
-    let bad = cmd::editor_spark_add(v60_s(&st), 2, 2, "B2:B5".into(), "line".into(), "#FF0000".into(), None).unwrap_err();
+    let bad = cmd::editor_spark_add(v60_s(&st), 2, 2, "B2:B5".into(), "line".into(), "#FF0000".into(), None, None).unwrap_err();
     assert_eq!(bad.message, "迷你图数据范围与放置单元格重叠");
-    let bad = cmd::editor_spark_add(v60_s(&st), 2, 3, "A1:A5".into(), "pie".into(), "#FF0000".into(), None).unwrap_err();
-    assert_eq!(bad.message, "不支持的迷你图类型（line/column）");
-    let bad = cmd::editor_spark_add(v60_s(&st), 2, 3, "A1:A5".into(), "line".into(), "red".into(), None).unwrap_err();
+    let bad = cmd::editor_spark_add(v60_s(&st), 2, 3, "A1:A5".into(), "pie".into(), "#FF0000".into(), None, None).unwrap_err();
+    assert_eq!(bad.message, "不支持的迷你图类型（line/column/winloss/stacked）");
+    let bad = cmd::editor_spark_add(v60_s(&st), 2, 3, "A1:A5".into(), "line".into(), "red".into(), None, None).unwrap_err();
     assert_eq!(bad.message, "迷你图颜色无效（应为 #RRGGBB）");
 
-    let p = cmd::editor_spark_add(v60_s(&st), 2, 6, "A1:A5".into(), "line".into(), "#FF0000".into(), Some(true)).unwrap();
+    let p = cmd::editor_spark_add(v60_s(&st), 2, 6, "A1:A5".into(), "line".into(), "#FF0000".into(), Some(true), None).unwrap();
     assert_eq!(p.sparklines.len(), 1);
     assert_eq!(p.sparklines[0].id, 1);
     assert_eq!((p.sparklines[0].r, p.sparklines[0].c), (2, 6));
     assert_eq!(p.sparklines[0].range, "A1:A5");
     assert_eq!(p.sparklines[0].markers, true);
-    let p = cmd::editor_spark_add(v60_s(&st), 3, 6, "B2:F2".into(), "column".into(), "#00FF00".into(), None).unwrap();
+    let p = cmd::editor_spark_add(v60_s(&st), 3, 6, "B2:F2".into(), "column".into(), "#00FF00".into(), None, None).unwrap();
     assert_eq!(p.sparklines.len(), 2);
     assert_eq!(p.sparklines[1].id, 2);
     assert_eq!(p.sparklines[1].kind, "column");
     assert_eq!(cmd::editor_spark_remove(v60_s(&st), 1).unwrap().sparklines.len(), 1);
     assert_eq!(cmd::editor_spark_remove(v60_s(&st), 999).unwrap_err().message, "迷你图不存在");
-    let p = cmd::editor_spark_add(v60_s(&st), 2, 6, "A1:A5".into(), "line".into(), "#0000FF".into(), None).unwrap();
+    let p = cmd::editor_spark_add(v60_s(&st), 2, 6, "A1:A5".into(), "line".into(), "#0000FF".into(), None, None).unwrap();
     assert_eq!(p.sparklines.last().unwrap().id, 3, "id never reused");
 
     // Insert a row before the sparkline placement/range, then delete the placement row.
@@ -1342,10 +1342,10 @@ fn v60_spark_add_remove_validation_and_row_remap() {
         let sm = g.edit.as_mut().unwrap();
         sm.sparklines.clear();
         for id in 1..=200u32 {
-            sm.sparklines.push(SheetSpark { id, r: 2, c: 6, range: "A1:A5".into(), kind: "line".into(), color: "#FF0000".into(), markers: false });
+            sm.sparklines.push(SheetSpark { id, r: 2, c: 6, range: "A1:A5".into(), kind: "line".into(), color: "#FF0000".into(), markers: false, show_axes: false, high_low: false });
         }
     }
-    assert_eq!(cmd::editor_spark_add(v60_s(&st), 2, 6, "A1:A5".into(), "line".into(), "#FF0000".into(), None).unwrap_err().message,
+    assert_eq!(cmd::editor_spark_add(v60_s(&st), 2, 6, "A1:A5".into(), "line".into(), "#FF0000".into(), None, None).unwrap_err().message,
                "迷你图数量超过上限 200");
 }
 
@@ -1395,8 +1395,8 @@ fn v60_stproj_optional_keys_roundtrip_v14_compat() {
     let (st, dir, csv) = v60_setup("v60_proj", &[vec!["k", "v"], vec!["1", "2"]]);
     cmd::editor_style(v60_s(&st), 1, 1, 1, 1, json!({"wrap": true, "indent": 3, "valign": "bottom", "font": "Consolas", "font_size": 14.0})).unwrap();
     cmd::sheet_set_color(v60_s(&st), 0, "#123456".into()).unwrap();
-    cmd::editor_spark_add(v60_s(&st), 1, 3, "A1:A2".into(), "column".into(), "#ABCDEF".into(), Some(true)).unwrap();
-    cmd::editor_sheet_protect(v60_s(&st), true).unwrap();
+    cmd::editor_spark_add(v60_s(&st), 1, 3, "A1:A2".into(), "column".into(), "#ABCDEF".into(), Some(true), None).unwrap();
+    cmd::editor_sheet_protect(v60_s(&st), true, None, None).unwrap();
     let path = dir.join("v60_roundtrip.stproj");
     {
         let mut g = st.inner.lock().unwrap();
@@ -1455,7 +1455,7 @@ fn v60_remap_after_dim_change_covers_cf_validations_charts() {
         sm.validations.push(ValidationRule { range: [3, 1, 4, 2], kind: "list".into(), items: vec!["1".into()], ..Default::default() });
         // 0-based anchor (3, 2) = 1-based row 4, col 3
         sm.chart_add(3, 2, 420.0, 260.0, "bar", "A1:C5", "T").unwrap();
-        sm.spark_add(5, 4, "A4:A5", "line", "#FF0000", false).unwrap();
+        sm.spark_add(5, 4, "A4:A5", "line", "#FF0000", false, None).unwrap();
     }
     // Insert one row at 0-based 2 → everything at/after row 2 shifts +1.
     let _ = cmd::editor_insert_rows(v60_s(&st), 3, 1).unwrap();
@@ -1745,4 +1745,311 @@ fn v61_stproj_optional_keys_v14_compat_and_remap_ranges() {
     assert!(inner3.workbook.sheets[0].table_formats.is_empty());
     assert!(inner3.pending_raw_hidden.rows.is_empty());
     assert!(inner3.pending_raw_table_formats.is_empty());
+}
+
+// ---------------------------------------------------------------------------
+// V6.2 Excel capability integration tests (E1 / E2 / E3)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn v62_protect_hash_mask_and_legacy_guard() {
+    let hash = protect_hash_of("1234");
+    assert_eq!(hash.len(), 8);
+    assert!(hash.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
+    assert_ne!(hash, protect_hash_of("9999"));
+    assert_eq!(protect_hash_of(""), "");
+    assert_eq!(PROTECT_ALLOW_DEFAULT, 0b0011);
+    assert_eq!(PROTECT_ALLOW_PROTECT_UNDO, 0x80);
+
+    let (st, _dir, _csv) = v60_setup("v62_prot1", &[vec!["k", "v"], vec!["1", "2"]]);
+    {
+        let mut g = st.inner.lock().unwrap();
+        run_engine(&mut g);
+    }
+    let meta = cmd::editor_open(v60_s(&st)).unwrap();
+    assert_eq!(meta.protect_hash, "");
+    assert_eq!(meta.protect_allow, PROTECT_ALLOW_DEFAULT);
+
+    // Legacy 1-arg protection: mask stays 0b0011 → every write command (incl. undo) denies.
+    let p = cmd::editor_sheet_protect(v60_s(&st), true, None, None).unwrap();
+    assert!(p.protected);
+    assert!(p.undo_depth >= 1, "protection enters undo stack");
+    {
+        let g = st.inner.lock().unwrap();
+        let sm = g.edit.as_ref().unwrap();
+        assert_eq!(sm.protect_allow, PROTECT_ALLOW_DEFAULT);
+        assert_eq!(sm.protect_hash, "");
+        assert!(!sm.protect_transition_undo);
+    }
+    let writes: Vec<AppResult<EditorPatch>> = vec![
+        cmd::editor_set(v60_s(&st), 1, 1, "9".into()),
+        cmd::editor_undo(v60_s(&st)),
+        cmd::editor_redo(v60_s(&st)),
+        cmd::editor_set_range(v60_s(&st), 1, 1, vec![vec!["9".into()]], None, None, None),
+        cmd::editor_clear_range(v60_s(&st), 1, 1, 1, 1),
+        cmd::editor_style(v60_s(&st), 1, 1, 1, 1, json!({"bold": true})),
+        cmd::editor_insert_rows(v60_s(&st), 2, 1),
+        cmd::editor_delete_rows(v60_s(&st), 1, 1),
+        cmd::editor_sort(v60_s(&st), 1, 1, 2, 2, 1, true),
+        cmd::editor_spark_add(v60_s(&st), 1, 3, "A1:A2".into(), "line".into(), "#FF0000".into(), None, None),
+        cmd::editor_spark_remove(v60_s(&st), 1),
+        cmd::editor_hidden_set(v60_s(&st), vec![1], vec![]),
+        cmd::editor_table_style_set(v60_s(&st), 1, 1, 2, 2, Some(3)),
+        cmd::editor_remove_duplicates(v60_s(&st), 1, 1, 2, 2, vec![1], false),
+    ];
+    assert!(writes.len() >= 13);
+    for (i, r) in writes.iter().enumerate() {
+        assert_eq!(r.as_ref().err().map(|e| e.message.as_str()), Some("工作表受保护"), "write #{}", i);
+    }
+    assert_eq!(cmd::editor_sheet_protect(v60_s(&st), false, None, None).unwrap().protected, false);
+
+    // Explicit allow: OR in the synthetic undo bit, store FNV-1a hash and honour it.
+    let p = cmd::editor_sheet_protect(
+        v60_s(&st), true, Some("1234".into()), Some(PROTECT_ALLOW_SORT),
+    ).unwrap();
+    assert!(p.protected);
+    assert_eq!(p.protect_hash, hash);
+    assert_eq!(p.protect_allow, PROTECT_ALLOW_SORT | PROTECT_ALLOW_PROTECT_UNDO);
+    assert!(st.inner.lock().unwrap().edit.as_ref().unwrap().protect_transition_undo);
+    // One-step undo of the protection transition, then redo re-protects.
+    assert!(!cmd::editor_undo(v60_s(&st)).unwrap().protected);
+    assert!(cmd::editor_redo(v60_s(&st)).unwrap().protected);
+    // Wrong password leaves state untouched.
+    let bad = cmd::editor_sheet_protect(v60_s(&st), false, Some("9999".into()), None).unwrap_err();
+    assert_eq!(bad.message, "密码错误");
+    {
+        let g = st.inner.lock().unwrap();
+        let sm = g.edit.as_ref().unwrap();
+        assert!(sm.protected);
+        assert_eq!(sm.protect_hash, hash);
+    }
+    // SORT bit allows sorting while still denying cell writes; undo passes via 0x80.
+    assert!(cmd::editor_sort(v60_s(&st), 1, 1, 2, 2, 1, true).unwrap().ok);
+    assert_eq!(cmd::editor_set(v60_s(&st), 1, 1, "9".into()).unwrap_err().message, "工作表受保护");
+    assert!(cmd::editor_undo(v60_s(&st)).unwrap().protected);
+    let p = cmd::editor_sheet_protect(v60_s(&st), false, Some("1234".into()), None).unwrap();
+    assert!(!p.protected);
+    assert_eq!(p.protect_hash, "");
+    assert_eq!(p.protect_allow, PROTECT_ALLOW_DEFAULT);
+}
+
+#[test]
+fn v62_protect_persist_undo_and_v14_compat() {
+    let (st, dir, csv) = v60_setup("v62_persist", &[vec!["k", "v"], vec!["1", "2"]]);
+    {
+        let mut g = st.inner.lock().unwrap();
+        run_engine(&mut g);
+    }
+    let _ = cmd::editor_open(v60_s(&st)).unwrap();
+    let hash = protect_hash_of("1234");
+    let allow = PROTECT_ALLOW_SORT | PROTECT_ALLOW_FORMAT_CELLS;
+    cmd::editor_sheet_protect(v60_s(&st), true, Some("1234".into()), Some(allow)).unwrap();
+    let path = dir.join("v62_protect.stproj");
+    {
+        let mut g = st.inner.lock().unwrap();
+        project::save_project(&mut g, &path).unwrap();
+    }
+    let doc = project::read_doc(&path).unwrap();
+    let sv = &doc["workbook"]["sheets"][0];
+    assert_eq!(sv["protect_hash"], json!(hash));
+    assert_eq!(sv["protect_allow"], json!(allow | PROTECT_ALLOW_PROTECT_UNDO));
+
+    // Workbook path restore (`commit_run` clears `edit`, so run before opening the project).
+    let mut inner2 = new_inner(&dir);
+    inner2.import_path(&csv).unwrap();
+    inner2.auto_outputs();
+    run_engine(&mut inner2);
+    assert!(project::open_from_doc(&mut inner2, &doc, path.to_str().unwrap(), &csv).unwrap().ok);
+    assert_eq!(inner2.workbook.sheets[0].protect_hash, hash);
+    assert_eq!(inner2.workbook.sheets[0].protect_allow, allow | PROTECT_ALLOW_PROTECT_UNDO);
+    let st2 = v60_state(inner2, &dir);
+    let meta = cmd::editor_open(v60_s(&st2)).unwrap();
+    assert_eq!(meta.protect_hash, hash);
+    assert_eq!(meta.protect_allow, allow | PROTECT_ALLOW_PROTECT_UNDO);
+    assert_eq!(cmd::editor_sheet_protect(v60_s(&st2), false, Some("9999".into()), None).unwrap_err().message, "密码错误");
+    assert!(!cmd::editor_sheet_protect(v60_s(&st2), false, Some("1234".into()), None).unwrap().protected);
+
+    // Single-sheet path: pending annotations applied by `editor_open`.
+    let mut single = doc.clone();
+    let sheet0 = single["workbook"]["sheets"][0].clone();
+    for k in ["protected", "protect_hash", "protect_allow"] {
+        if let Some(v) = sheet0.get(k) { single[k] = v.clone(); }
+    }
+    if let Some(obj) = single.as_object_mut() { obj.remove("workbook"); }
+    let mut inner3 = new_inner(&dir);
+    assert!(project::open_from_doc(&mut inner3, &single, path.to_str().unwrap(), &csv).unwrap().ok);
+    assert_eq!(inner3.pending_protect_hash, hash);
+    assert_eq!(inner3.pending_protect_allow, allow | PROTECT_ALLOW_PROTECT_UNDO);
+    run_engine(&mut inner3);
+    let st3 = v60_state(inner3, &dir);
+    let meta = cmd::editor_open(v60_s(&st3)).unwrap();
+    assert!(meta.protected);
+    assert_eq!(meta.protect_hash, hash);
+    assert_eq!(meta.protect_allow, allow | PROTECT_ALLOW_PROTECT_UNDO);
+    assert!(!cmd::editor_sheet_protect(v60_s(&st3), false, Some("1234".into()), None).unwrap().protected);
+    cmd::editor_sheet_protect(v60_s(&st3), true, Some("1234".into()), Some(PROTECT_ALLOW_SORT)).unwrap();
+    // Protecting / unprotecting is one undo step each.
+    assert!(!cmd::editor_undo(v60_s(&st3)).unwrap().protected);
+    assert!(cmd::editor_redo(v60_s(&st3)).unwrap().protected);
+    assert_eq!(cmd::editor_sheet_protect(v60_s(&st3), false, Some("9999".into()), None).unwrap_err().message, "密码错误");
+    assert!(!cmd::editor_sheet_protect(v60_s(&st3), false, Some("1234".into()), None).unwrap().protected);
+
+    // V1.4-compatible project without any V6.x keys: zero warnings and default fields.
+    let mut legacy = doc.clone();
+    for key in ["protected", "protect_hash", "protect_allow", "sparklines", "hidden", "table_formats"] {
+        if let Some(obj) = legacy["workbook"]["sheets"][0].as_object_mut() { obj.remove(key); }
+        if let Some(obj) = legacy.as_object_mut() { obj.remove(key); }
+    }
+    let legacy_path = dir.join("v62_legacy.stproj");
+    std::fs::write(&legacy_path, legacy.to_string()).unwrap();
+    let legacy_doc = project::read_doc(&legacy_path).unwrap();
+    let mut inner4 = new_inner(&dir);
+    let opened = project::open_from_doc(&mut inner4, &legacy_doc, legacy_path.to_str().unwrap(), &csv).unwrap();
+    assert!(opened.ok);
+    assert!(opened.warnings.is_empty(), "V1.4 warnings: {:?}", opened.warnings);
+    assert_eq!(inner4.workbook.sheets[0].protect_hash, "");
+    assert_eq!(inner4.workbook.sheets[0].protect_allow, PROTECT_ALLOW_DEFAULT);
+    assert_eq!(serde_json::from_value::<CellStyle>(json!({})).unwrap().text_rotation, 0);
+    assert!(!serde_json::from_value::<CellStyle>(json!({})).unwrap().vertical_text);
+    assert!(!serde_json::from_value::<SheetSpark>(json!({})).unwrap().show_axes);
+    assert!(!serde_json::from_value::<SheetSpark>(json!({})).unwrap().high_low);
+}
+
+#[test]
+fn v62_text_rotation_vertical_style_and_raw_whitelist() {
+    let (st, dir, csv) = v60_setup("v62_style", &[
+        vec!["a", "b", "c", "d", "e", "f"],
+        vec!["1", "2", "3", "4", "5", "6"],
+        vec!["7", "8", "9", "10", "11", "12"],
+    ]);
+    let _ = cmd::editor_open(v60_s(&st)).unwrap();
+    let p = cmd::editor_style(v60_s(&st), 1, 1, 1, 1, json!({"text_rotation": -45, "vertical_text": true})).unwrap();
+    assert!(p.ok);
+    {
+        let g = st.inner.lock().unwrap();
+        let s = &g.edit.as_ref().unwrap().styles[0][0];
+        assert_eq!(s.text_rotation, -45);
+        assert!(s.vertical_text);
+    }
+    for (c, deg) in [(2, 0), (3, 45), (4, 90), (5, 135), (6, 999)] {
+        cmd::editor_style(v60_s(&st), 2, c, 2, c, json!({"text_rotation": deg, "vertical_text": false})).unwrap();
+    }
+    cmd::editor_style(v60_s(&st), 3, 1, 3, 1, json!({"text_rotation": -100, "vertical_text": true})).unwrap();
+    {
+        let g = st.inner.lock().unwrap();
+        let sm = g.edit.as_ref().unwrap();
+        assert_eq!(sm.styles[1][1].text_rotation, 0);
+        assert_eq!(sm.styles[1][2].text_rotation, 45);
+        assert_eq!(sm.styles[1][3].text_rotation, 90);
+        assert_eq!(sm.styles[1][4].text_rotation, 135);
+        assert_eq!(sm.styles[1][5].text_rotation, 180, "out-of-range clamps to 180");
+        assert_eq!(sm.styles[2][0].text_rotation, 0, "out-of-range clamps to 0");
+        assert!(sm.styles[2][0].vertical_text);
+    }
+    // One-step undo restores the previous rotation / vertical state.
+    let p = cmd::editor_undo(v60_s(&st)).unwrap();
+    assert!(p.ok);
+    assert_eq!(st.inner.lock().unwrap().edit.as_ref().unwrap().styles[2][0].text_rotation, 0);
+    assert!(!st.inner.lock().unwrap().edit.as_ref().unwrap().styles[2][0].vertical_text);
+
+    // Raw drawer whitelist: 11 keys, still rejecting numfmt / font / font_size.
+    let _ = cmd::raw_open(v60_s(&st)).unwrap();
+    let p = cmd::raw_style(v60_s(&st), 1, 1, 1, 1, json!({"text_rotation": 45, "vertical_text": true})).unwrap();
+    assert!(p.ok);
+    {
+        let g = st.inner.lock().unwrap();
+        let s = &g.raw_edit.as_ref().unwrap().styles[0][0];
+        assert_eq!(s.text_rotation, 45);
+        assert!(s.vertical_text);
+    }
+    assert!(cmd::raw_style(v60_s(&st), 1, 1, 1, 1, json!({"numfmt": "0.00"})).is_err());
+    assert!(cmd::raw_style(v60_s(&st), 1, 1, 1, 1, json!({"font": "宋体"})).is_err());
+    assert!(cmd::raw_style(v60_s(&st), 1, 1, 1, 1, json!({"font_size": 12})).is_err());
+
+    // `.stproj` round-trip on the workbook sheet styles.
+    let path = dir.join("v62_style.stproj");
+    {
+        let mut g = st.inner.lock().unwrap();
+        project::save_project(&mut g, &path).unwrap();
+    }
+    let doc = project::read_doc(&path).unwrap();
+    assert_eq!(doc["workbook"]["sheets"][0]["styles"][0][0]["text_rotation"], json!(-45));
+    assert_eq!(doc["workbook"]["sheets"][0]["styles"][0][0]["vertical_text"], json!(true));
+    assert_eq!(doc["workbook"]["sheets"][0]["styles"][1][5]["text_rotation"], json!(180));
+    let mut inner2 = new_inner(&dir);
+    assert!(project::open_from_doc(&mut inner2, &doc, path.to_str().unwrap(), &csv).unwrap().ok);
+    let s = &inner2.workbook.sheets[0].styles[0][0];
+    assert_eq!(s.text_rotation, -45);
+    assert!(s.vertical_text);
+    assert_eq!(inner2.workbook.sheets[0].styles[1][5].text_rotation, 180);
+}
+
+#[test]
+fn v62_spark_four_kinds_opts_and_atomic_reject() {
+    let (st, dir, csv) = v60_setup("v62_spark", &[
+        vec!["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"],
+        vec!["-2", "5", "-3", "8", "1", "7", "2", "4", "6", "9"],
+    ]);
+    let _ = cmd::editor_open(v60_s(&st)).unwrap();
+    // Legacy 7-arg call: opts defaults to false / false.
+    let p = cmd::editor_spark_add(
+        v60_s(&st), 1, 7, "A1:A2".into(), "line".into(), "#107C41".into(), None, None,
+    ).unwrap();
+    assert_eq!(p.sparklines.len(), 1);
+    assert!(!p.sparklines[0].show_axes && !p.sparklines[0].high_low);
+    let opts = SparkOpts { show_axes: true, high_low: true };
+    for (idx, kind) in ["column", "winloss", "stacked"].iter().enumerate() {
+        let p = cmd::editor_spark_add(
+            v60_s(&st), 1, 8 + idx as u32, "A1:A2".into(), (*kind).into(),
+            "#2E9E5B".into(), Some(true), Some(opts.clone()),
+        ).unwrap();
+        let sp = p.sparklines.last().unwrap();
+        assert_eq!(sp.kind, *kind);
+        assert!(sp.show_axes && sp.high_low && sp.markers);
+    }
+    assert_eq!(cmd::editor_page(v60_s(&st), None, None).unwrap().sparklines.len(), 4);
+
+    // Invalid kind / bad range / overlap reject atomically before any snapshot.
+    let before = cmd::editor_style(v60_s(&st), 2, 1, 2, 1, json!({"bold": true})).unwrap();
+    let depth = before.undo_depth;
+    let count = before.sparklines.len();
+    for args in [
+        (1, 7, "A1:A2", "pie"),
+        (1, 7, "A1:C2", "winloss"),
+        (2, 1, "A1:A2", "stacked"),
+    ] {
+        let e = cmd::editor_spark_add(
+            v60_s(&st), args.0, args.1, args.2.into(), args.3.into(), "#FF0000".into(), None, None,
+        ).unwrap_err();
+        assert_eq!(e.message.contains("迷你图") || e.message.contains("范围"), true, "{:?}", e.message);
+        let after = cmd::editor_page(v60_s(&st), None, None).unwrap();
+        assert_eq!(st.inner.lock().unwrap().edit.as_ref().unwrap().undo.len(), depth, "atomic reject does not push undo");
+        assert_eq!(after.sparklines.len(), count);
+    }
+
+    let path = dir.join("v62_spark.stproj");
+    {
+        let mut g = st.inner.lock().unwrap();
+        project::save_project(&mut g, &path).unwrap();
+    }
+    let doc = project::read_doc(&path).unwrap();
+    assert_eq!(doc["workbook"]["sheets"][0]["sparklines"].as_array().unwrap().len(), 4);
+    assert_eq!(doc["workbook"]["sheets"][0]["sparklines"][1]["kind"], json!("column"));
+    assert_eq!(doc["workbook"]["sheets"][0]["sparklines"][1]["show_axes"], json!(true));
+    assert_eq!(doc["workbook"]["sheets"][0]["sparklines"][1]["high_low"], json!(true));
+    let mut inner2 = new_inner(&dir);
+    assert!(project::open_from_doc(&mut inner2, &doc, path.to_str().unwrap(), &csv).unwrap().ok);
+    assert_eq!(inner2.workbook.sheets[0].sparklines[3].kind, "stacked");
+    assert!(inner2.workbook.sheets[0].sparklines[3].show_axes);
+    assert!(inner2.workbook.sheets[0].sparklines[3].high_low);
+    // `spark_remove` + one-step undo restores opts.
+    let st2 = v60_state(inner2, &dir);
+    let _ = cmd::editor_open(v60_s(&st2)).unwrap();
+    let spark_id = cmd::editor_page(v60_s(&st2), None, None).unwrap().sparklines[1].id;
+    assert_eq!(cmd::editor_spark_remove(v60_s(&st2), spark_id).unwrap().sparklines.len(), 3);
+    let p = cmd::editor_undo(v60_s(&st2)).unwrap();
+    assert_eq!(p.sparklines.len(), 4);
+    let sp = p.sparklines.iter().find(|s| s.id == spark_id).unwrap();
+    assert_eq!(sp.kind, "column");
+    assert!(sp.show_axes && sp.high_low);
 }

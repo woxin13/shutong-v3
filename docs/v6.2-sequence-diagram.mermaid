@@ -1,0 +1,40 @@
+sequenceDiagram
+  autonumber
+  participant U as 用户/CDP
+  participant R as xl/ribbon.js + wps_icons.js
+  participant A as xl/actions.js + editor.js
+  participant C as src/cmd.rs + SheetModel
+  participant P as src/project.rs
+  participant D as draw.js + cdr/*
+
+  Note over U,P: A 线 — WPS 图标化构建与点击分发
+  U->>R: openEditor() → buildRibbon(ctx)
+  R->>R: buildTabRow 纯文本 10 页签 / buildGroups home 7 组
+  R->>R: makeControl → decorateControl(ACT_ICON[act])
+  R-->>U: .ed-btn.xl-wps-btn > svg.xl-ico(pointer-events:none) + .xl-ico-label
+  U->>A: 点击按钮（事件命中 <button>）
+  A->>A: 原 onclick / dispatch(el) → handler / popover
+  A->>C: invoke(editor_*, args)
+  C->>C: ensure_editable(&g, op_bits)
+  C-->>A: EditorPatch（含 protected / sparklines / hidden）
+  A-->>U: 重绘网格 / 同步状态栏
+
+  Note over U,P: A 线 — E1 保护密码 + E2 文字方向 + E3 迷你图
+  U->>A: 保护弹窗（密码 1234 + allow 位）
+  A->>C: editor_sheet_protect(true, '1234', allow)
+  C->>C: protect_hash_of('1234') → FNV-1a hex；set_protected → finish()
+  C->>P: save_project → build_doc() 非空写 protect_hash / protect_allow
+  U->>A: editor_style({text_rotation:45, vertical_text:true})
+  A->>C: raw/editor_style → style_range 夹取 → finish()
+  A->>A: applyCellExtras + printCellEl（网格/预览/#v52-print-output 一致）
+  U->>A: editor_spark_add(..., 'winloss', opts{show_axes,high_low})
+  C->>C: spark_add 四类型校验 → sparkSvg 单源渲染
+
+  Note over U,D: B 线 — D1 样式 / D2 效果 / D3 表格续排
+  U->>D: 切 style 页 → [data-docker-sub="colorstyle"] → setColorStyle(name, color)
+  D->>D: snapshot() → 改 colorStyles → redraw()（resolveColor 联动）→ commitHistory()
+  U->>D: 切 effects 页 → setEffectEx('extrude', {dx,dy,steps})
+  D->>D: snapshot() → clampEffects → expand(sh)（drawScene/buildSvg 单源）→ commitHistory()
+  U->>D: setTableStyle(id) / setTableFlow(true)
+  D->>D: reflow(ctx) 按页容量切分同 tableId 片段 → syncPageFromState → commitHistory()
+  D-->>U: projectJson() version:3 + 可选 objectStyles/colorStyles/effects/styleId/flow

@@ -156,24 +156,29 @@ export function cellGeometry(sh, r, c) {
   return lay.find((q) => q.r === r && q.c === c) || null;
 }
 
-/** Header style > cell style layering for one visible anchor cell. */
-export function effectiveCellStyle(sh, r, c) {
+/** V6.2 D3: cell.* > headerStyle > TABLE_PRESETS[styleId] > t.fill/#ffffff. */
+export function effectiveCellStyle(sh, r, c, ctx = null) {
   const t = normalizeTable(sh && sh.table);
   const a = anchorOf(t, r, c);
   const cell = t.cells[a.r * t.cols + a.c] || normalizeCell(null);
-  const hdr = a.r === 0 ? (HEADER_PRESETS[t.headerStyle] || HEADER_PRESETS.none) : HEADER_PRESETS.none;
+  const isHeader = a.r === 0 || !!(sh && sh.flowPart && sh.flowPart.headerRepeat);
+  const hdr = isHeader ? (HEADER_PRESETS[t.headerStyle] || HEADER_PRESETS.none) : HEADER_PRESETS.none;
+  const preset = ctx && ctx.presetOf ? ctx.presetOf(sh && sh.styleId) : null;
+  const bandBg = (!isHeader && a.r % 2 === 1 && preset) ? preset.bandBg : '';
+  const presetHeaderBg = isHeader && preset ? preset.headerBg : '';
+  const presetHeaderFg = isHeader && preset ? preset.headerFg : '';
   const cs = cell.style;
   return {
-    fill: cell.fill || hdr.bg || t.fill || '#ffffff',
-    color: cs.color || hdr.fg || '#0f172a',
-    bold: cs.bold || !!hdr.bold,
+    fill: cell.fill || hdr.bg || presetHeaderBg || bandBg || (preset ? preset.cellBg : '') || t.fill || '#ffffff',
+    color: cs.color || hdr.fg || presetHeaderFg || '#0f172a',
+    bold: cs.bold || !!hdr.bold || (isHeader && !!preset),
     italic: !!cs.italic,
     align: cs.align || 'left',
     size: cs.size || 12,
     font: cs.font || '',
     text: cell.text,
     borders: cell.borders || [true, true, true, true],
-    borderColor: cell.borderColor === 'none' ? 'none' : (cell.borderColor || t.border.color),
+    borderColor: cell.borderColor === 'none' ? 'none' : (cell.borderColor || (preset && preset.borderColor ? preset.borderColor : t.border.color)),
     borderWidth: cell.borderWidth || t.border.width || 1,
     borderStyle: cell.borderStyle || t.border.style || 'solid',
   };
@@ -181,7 +186,7 @@ export function effectiveCellStyle(sh, r, c) {
 
 /** Single paint specification consumed by both Canvas and SVG renderers. */
 export function cellPaintSpec(sh, r, c, ctx = null) {
-  const st = effectiveCellStyle(sh, r, c);
+  const st = effectiveCellStyle(sh, r, c, ctx);
   const fontKey = st.font || (ctx && ctx.styleRef && ctx.styleRef.font) || 'msyh';
   const family = ctx && ctx.fontStack ? ctx.fontStack(fontKey) : DEFAULT_FONT;
   return {
@@ -710,6 +715,8 @@ export function closeTableProps() {
   propsEl = null;
 }
 export function openTableProps(ctx = null) {
+  // Menu tableOps.tableProps() is called with no args from chrome.js; fall back to mount ctx.
+  ctx = ctx || (typeof window !== 'undefined' && window.__cdrTableCtx) || null;
   if (!ctx) return null;
   const sh = currentTable(ctx);
   if (!sh) { ctx.flash(ctx.t('cdr.table_select_first'), true); return null; }
@@ -734,14 +741,64 @@ export function openTableProps(ctx = null) {
     }, ctx);
     closeTableProps();
   });
-  propsEl = h('div', { class: 'v61-tbl-backdrop', id: 'v61-table-props' },
-    h('div', { class: 'v61-tbl-modal', role: 'dialog', 'aria-label': t('cdr.table_props_title') },
+  // V6.2 D3: 12 table style presets + clear + cross-page flow controls.
+  const presets = Array.isArray(ctx.tableStylePresets) ? ctx.tableStylePresets : [];
+  const grid = h('div', { class: 'v62-tbl-style-grid', id: 'v62-tbl-style-grid' });
+  for (const p of presets) {
+    const sw = h('span', { class: 'v62-tbl-style-swatch' });
+    sw.style.background = p.cellBg || '#ffffff';
+    sw.style.borderColor = p.borderColor || '#334155';
+    const top = h('span', { class: 'v62-tbl-style-head' });
+    top.style.background = p.headerBg || '#e2e8f0';
+    top.style.color = p.headerFg || '#0f172a';
+    top.textContent = 'Aa';
+    sw.appendChild(top);
+    const btn = h('button', {
+      class: `v62-tbl-style-btn ${Number(sh.styleId) === p.id ? 'is-on' : ''}`,
+      type: 'button', dataset: { styleId: String(p.id) },
+      title: p.name || (p.nameKey ? t(p.nameKey) : ''),
+    }, sw, h('span', {}, p.name || (p.nameKey ? t(p.nameKey) : '')));
+    btn.addEventListener('click', () => {
+      if (ctx.setTableStyle) ctx.setTableStyle(p.id);
+      grid.querySelectorAll('.v62-tbl-style-btn').forEach((b) => b.classList.toggle('is-on', b === btn));
+    });
+    grid.appendChild(btn);
+  }
+  const clearBtn = h('button', { class: 'dbtn dbtn--sm', id: 'v62-tbl-style-clear', type: 'button' }, t('cdr.tbl_style_clear'));
+  clearBtn.addEventListener('click', () => {
+    if (ctx.setTableStyle) ctx.setTableStyle(null);
+    grid.querySelectorAll('.v62-tbl-style-btn').forEach((b) => b.classList.remove('is-on'));
+  });
+  const flowOn = h('input', { type: 'checkbox', id: 'v62-tbl-flow-on' });
+  flowOn.checked = !!(sh.flow && sh.flow.enabled);
+  const flowPage = h('input', { type: 'number', id: 'v62-tbl-flow-page', class: 'draw-num', min: '0',
+    max: String(Math.max(0, (ctx.pagesRef || []).length - 1)), step: '1', value: String(sh.flow && sh.flow.startPage || 0) });
+  flowPage.disabled = !flowOn.checked;
+  flowOn.addEventListener('change', () => {
+    flowPage.disabled = !flowOn.checked;
+    if (ctx.setTableFlow) ctx.setTableFlow(flowOn.checked, Number(flowPage.value) || 0);
+    closeTableProps();
+  });
+  const flowApply = h('button', { class: 'dbtn dbtn--sm', id: 'v62-tbl-flow-reflow', type: 'button' }, t('cdr.tbl_flow_reflow'));
+  flowApply.addEventListener('click', () => {
+    if (ctx.setTableFlow) ctx.setTableFlow(flowOn.checked, Number(flowPage.value) || 0);
+    closeTableProps();
+  });
+  propsEl = h('div', { class: 'v61-tbl-backdrop v62-table-props', id: 'v61-table-props' },
+    h('div', { class: 'v61-tbl-modal v62-tbl-modal', role: 'dialog', 'aria-label': t('cdr.table_props_title') },
       h('div', { class: 'v61-tbl-head' }, h('b', {}, t('cdr.table_props_title')),
         h('button', { class: 'dbtn dbtn--sm', type: 'button', onclick: closeTableProps }, '×')),
       h('div', { class: 'v61-tbl-grid' },
         h('label', { class: 'v61-tbl-field' }, h('span', {}, t('cdr.table_header')), hdr),
         h('label', { class: 'v61-tbl-field' }, h('span', {}, t('cdr.table_border_color')), col),
         h('label', { class: 'v61-tbl-field' }, h('span', {}, t('cdr.table_border_width')), bw)),
+      h('div', { class: 'v62-tbl-section' },
+        h('div', { class: 'v62-tbl-section-head' },
+          h('span', {}, t('cdr.tbl_style_title')), clearBtn),
+        grid),
+      h('div', { class: 'v62-tbl-flow' },
+        h('label', { class: 'draw-check' }, flowOn, h('span', {}, t('cdr.tbl_flow_enable'))),
+        h('span', {}, t('cdr.tbl_flow_page')), flowPage, flowApply),
       h('div', { class: 'v61-tbl-foot' }, cancel, ok)));
   (ctx.qs('#v50-float-host') || document.body).appendChild(propsEl);
   return propsEl;

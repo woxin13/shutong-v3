@@ -70,6 +70,10 @@ pub struct Snapshot {
     pub row_heights: HashMap<usize, f64>,
     /// V6.0 E6 / E7: protection state, sparklines and chart anchors restored on undo/redo.
     pub protected: bool,
+    /// V6.2 E1: password checksum / allow mask / undo-transition flag restored on undo/redo.
+    pub protect_hash: String,
+    pub protect_allow: u32,
+    pub protect_transition_undo: bool,
     pub sparklines: Vec<SheetSpark>,
     pub charts: Vec<SheetChart>,
     /// V6.1 E1 / E2: hidden dimensions and table-style bands restored on undo/redo.
@@ -115,6 +119,13 @@ pub struct SheetModel {
     pub charts: Vec<SheetChart>,
     /// V6.0 E6: sheet protection state (protected sheets are read-only).
     pub protected: bool,
+    /// V6.2 E1: FNV-1a 32-bit hex checksum of the protection password (`""` = no password).
+    pub protect_hash: String,
+    /// V6.2 E1: allowed operations bitmask (default `PROTECT_ALLOW_DEFAULT` = `0b0011`).
+    pub protect_allow: u32,
+    /// V6.2 E1 (D-62-04): session-only flag, true while a protected-with-allow transition
+    /// can be undone in one step; never written to `.stproj`.
+    pub protect_transition_undo: bool,
     /// V6.0 E7: inline in-cell sparklines (≤ 200 per sheet).
     pub sparklines: Vec<SheetSpark>,
     /// V6.1 E1: hidden rows / columns (1-based indices).
@@ -415,6 +426,9 @@ impl SheetModel {
             pivot: None,
             charts: Vec::new(),
             protected: false,
+            protect_hash: String::new(),
+            protect_allow: PROTECT_ALLOW_DEFAULT,
+            protect_transition_undo: false,
             sparklines: Vec::new(),
             hidden: HiddenDims::default(),
             table_formats: Vec::new(),
@@ -456,6 +470,9 @@ impl SheetModel {
             pivot: None,
             charts: Vec::new(),
             protected: false,
+            protect_hash: String::new(),
+            protect_allow: PROTECT_ALLOW_DEFAULT,
+            protect_transition_undo: false,
             sparklines: Vec::new(),
             hidden: HiddenDims::default(),
             table_formats: Vec::new(),
@@ -556,6 +573,9 @@ impl SheetModel {
             col_widths: self.col_widths.clone(),
             row_heights: self.row_heights.clone(),
             protected: self.protected,
+            protect_hash: self.protect_hash.clone(),
+            protect_allow: self.protect_allow,
+            protect_transition_undo: self.protect_transition_undo,
             sparklines: self.sparklines.clone(),
             charts: self.charts.clone(),
             hidden: self.hidden.clone(),
@@ -580,6 +600,9 @@ impl SheetModel {
         self.col_widths = s.col_widths.clone();
         self.row_heights = s.row_heights.clone();
         self.protected = s.protected;
+        self.protect_hash = s.protect_hash.clone();
+        self.protect_allow = s.protect_allow;
+        self.protect_transition_undo = s.protect_transition_undo;
         self.sparklines = s.sparklines.clone();
         self.charts = s.charts.clone();
         self.hidden = s.hidden.clone();
@@ -619,6 +642,8 @@ impl SheetModel {
             pivot: self.pivot.clone(),
             charts: self.charts.clone(),
             protected: self.protected,
+            protect_hash: self.protect_hash.clone(),
+            protect_allow: self.protect_allow,
             sparklines: self.sparklines.clone(),
             hidden: self.hidden.clone(),
             table_formats: self.table_formats.clone(),
@@ -663,6 +688,8 @@ impl SheetModel {
             pivot: self.pivot.clone(),
             charts: self.charts.clone(),
             protected: self.protected,
+            protect_hash: self.protect_hash.clone(),
+            protect_allow: self.protect_allow,
             sparklines: self.sparklines.clone(),
             hidden: self.hidden.clone(),
             table_formats: self.table_formats.clone(),
@@ -721,6 +748,8 @@ impl SheetModel {
             row_heights: self.row_heights.clone(),
             charts: self.charts.clone(),
             protected: self.protected,
+            protect_hash: self.protect_hash.clone(),
+            protect_allow: self.protect_allow,
             sparklines: self.sparklines.clone(),
             hidden: self.hidden.clone(),
             table_formats: self.table_formats.clone(),
@@ -752,6 +781,8 @@ impl SheetModel {
             row_heights: self.row_heights.clone(),
             charts: self.charts.clone(),
             protected: self.protected,
+            protect_hash: self.protect_hash.clone(),
+            protect_allow: self.protect_allow,
             sparklines: self.sparklines.clone(),
             hidden: self.hidden.clone(),
             table_formats: self.table_formats.clone(),
@@ -759,6 +790,18 @@ impl SheetModel {
     }
 
     fn finish(&mut self, before: Snapshot, selection: String, cleared: bool) -> EditorPatch {
+        self.finish_core(before, selection, cleared, false)
+    }
+
+    /// Commit one undoable mutation. `keep_transition` is only true for the
+    /// `set_protected` transition; every other mutation clears the session flag.
+    fn finish_core(
+        &mut self,
+        before: Snapshot,
+        selection: String,
+        cleared: bool,
+        keep_transition: bool,
+    ) -> EditorPatch {
         self.recalculate();
         self.n_edits = before.n_edits + 1;
         let after = self.snapshot();
@@ -770,6 +813,7 @@ impl SheetModel {
         self.redo.clear();
         let mut p = self.patch_ok(selection, cleared);
         p.changed = changed;
+        self.protect_transition_undo = keep_transition;
         p
     }
 
@@ -1077,6 +1121,15 @@ impl SheetModel {
                 }
                 if let Some(v) = patch.get("font_size").and_then(|x| x.as_f64()) {
                     st.font_size = if v.is_finite() && v > 0.0 { (v as f32).clamp(8.0, 36.0) } else { 0.0 };
+                    any = true;
+                }
+                // V6.2 E2: text rotation (`-45` or `0..=180`) and vertical text.
+                if let Some(v) = patch.get("text_rotation").and_then(|x| x.as_i64()) {
+                    st.text_rotation = normalize_rotation(v as i32);
+                    any = true;
+                }
+                if let Some(v) = patch.get("vertical_text").and_then(|x| x.as_bool()) {
+                    st.vertical_text = v;
                     any = true;
                 }
             }
@@ -2084,8 +2137,8 @@ impl SheetModel {
         Ok(p)
     }
 
-    /// V6.0 E7: add an inline sparkline at 1-based `(r, c)` sourced from a single
-    /// row/column of this sheet (`A1:A5` / `B2:F2`).
+    /// V6.0 E7 / V6.2 E3: add an inline sparkline at 1-based `(r, c)` sourced from a
+    /// single row/column of this sheet (`A1:A5` / `B2:F2`). Four kinds are supported.
     pub fn spark_add(
         &mut self,
         r: usize,
@@ -2094,10 +2147,11 @@ impl SheetModel {
         kind: &str,
         color: &str,
         markers: bool,
+        opts: Option<SparkOpts>,
     ) -> AppResult<EditorPatch> {
         let k = kind.trim();
-        if !matches!(k, "line" | "column") {
-            return Err(AppError::validation("不支持的迷你图类型（line/column）"));
+        if !matches!(k, "line" | "column" | "winloss" | "stacked") {
+            return Err(AppError::validation("不支持的迷你图类型（line/column/winloss/stacked）"));
         }
         let col = color.trim();
         if !is_hex_color(col) {
@@ -2133,9 +2187,11 @@ impl SheetModel {
             format!("{}:{}", cell_name(r0, c0), cell_name(r1, c1))
         };
         let id = self.sparklines.iter().map(|s| s.id).max().unwrap_or(0) + 1;
+        let o = opts.unwrap_or_default();
         let before = self.snapshot();
         self.sparklines.push(SheetSpark {
             id, r, c, range: canonical, kind: k.to_string(), color: col.to_string(), markers,
+            show_axes: o.show_axes, high_low: o.high_low,
         });
         Ok(self.finish(before, cell_name(pr, pc), false))
     }
@@ -2149,10 +2205,15 @@ impl SheetModel {
         Ok(self.finish(before, String::new(), false))
     }
 
-    /// V6.0 E6: toggle the read-only protection state of this sheet.
-    pub fn set_protected(&mut self, on: bool) -> EditorPatch {
+    /// V6.0 E6 / V6.2 E1: toggle sheet protection, recording password hash and allowed
+    /// operations. Goes through `finish_core` so protecting/unprotecting is one undo step.
+    pub fn set_protected(&mut self, on: bool, hash: String, allow: u32) -> EditorPatch {
+        let before = self.snapshot();
+        let transition = on && (allow & PROTECT_ALLOW_PROTECT_UNDO) != 0;
         self.protected = on;
-        self.patch_ok(String::new(), false)
+        self.protect_hash = hash;
+        self.protect_allow = allow;
+        self.finish_core(before, String::new(), false, transition)
     }
 
     /// Single-key sort (V5.1 signature preserved; delegates to `sort_multi`).

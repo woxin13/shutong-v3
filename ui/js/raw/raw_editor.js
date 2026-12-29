@@ -22,7 +22,7 @@ import {
   buildPivot, pivotFingerprint, aggregate, PIVOT_AGGS,
 } from '../editor/gridkit.js';
 import { computeCf, CF_COLORS } from '../editor/cf.js';
-import { ACT_LABELS, RIBBON_TAB_ALL, getActiveRibbonTab, makeActions } from '../editor/xl/actions.js';
+import { ACT_LABELS, RIBBON_TAB_ALL, getActiveRibbonTab, makeActions, wpsIconCount, wpsRibbon } from '../editor/xl/actions.js';
 import { visWidths, visWidth, visOffsets, hiddenSet, nextVisibleRow, nextVisibleCol } from '../editor/xl/geom.js';
 import { applyCellExtras } from '../editor/xl/grid_v6.js';
 import { openHideMenu } from '../editor/xl/modals.js';
@@ -1408,5 +1408,8 @@ export async function openRawEditor() {
       return borderWidth;
     },
     get xlErrors() { return xlActions ? xlActions.xlErrors.slice() : []; },
+    // V6.2 additive debug hooks (WPS iconization)
+    get wpsIconCount() { return wpsIconCount; },
+    wpsRibbon: () => wpsRibbon(drawer),
   };
 }

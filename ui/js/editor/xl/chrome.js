@@ -5,6 +5,21 @@ import { h, qs } from '../../dom.js';
 import { t } from '../../i18n.js';
 import { openPopover, closePopover, openModal, toast } from '../../layers.js';
 import { call } from '../../api.js';
+import { wpsIcon } from './wps_icons.js';
+
+const QAT_ICONS = {
+  'qat-save': 'save', 'qat-export': 'print_save', undo: 'undo', redo: 'redo', 'qat-custom': 'chevron_down',
+};
+const BS_ICONS = {
+  info: 'file', new: 'home', open: 'file', save: 'save',
+  print: 'print_preview', export: 'print_save', close: 'chevron_down', options: 'settings',
+};
+const VIEW_ICONS = { normal: 'home', pagebreak: 'print_preview', pagelayout: 'table_style' };
+
+/** Wrap a WPS icon in a pointer-transparent span so clicks hit the parent button. */
+function iconSpan(key, size = 16, accent = 'var(--xl-icon)') {
+  return h('span', { class: 'xl-ico', html: wpsIcon(key, { size, accent }) });
+}
 
 /** 20 Office standard tab colors (E3). */
 export const TAB_COLORS = [
@@ -56,6 +71,11 @@ export function formatSelectionSummary(s) {
 export function buildTitleBar(ctx = {}) {
   const mode = ctx.mode === 'raw' ? 'raw' : 'editor';
   const qatItems = Array.isArray(ctx.qat) ? ctx.qat.slice() : [];
+  // X-4: preserve button classes/data-act/hidden sync; only swap visible content for white-stroke SVG.
+  for (const b of qatItems) {
+    const key = QAT_ICONS[b && b.dataset && b.dataset.act] || 'chevron_down';
+    b.replaceChildren(iconSpan(key, 16, 'var(--xl-title-fg)'));
+  }
   const qat = h('div', { class: 'v41-qat', role: 'toolbar', 'aria-label': t('xl.qat_custom') },
     ...qatItems);
   const autoChk = h('input', { type: 'checkbox', dataset: { act: 'autosave' }, checked: !!ctx.autoSave });
@@ -105,10 +125,12 @@ export function buildStatusBar(ctx = {}) {
     class: 'v41-zoom', type: 'range', min: '10', max: '400', step: '1', value: '100',
     title: t('editor.status_zoom'), dataset: { act: 'zoom-range' },
   });
-  const zoomPct = h('button', { class: 'xl-zoom-pct v41-zoom-val', type: 'button', dataset: { act: 'zoom-panel' }, title: t('xl.zoom_title') }, '100%');
+  const zoomPctTxt = h('span', { class: 'xl-zoom-pct__txt' }, '100%');
+  const zoomPct = h('button', { class: 'xl-zoom-pct v41-zoom-val', type: 'button', dataset: { act: 'zoom-panel' }, title: t('xl.zoom_title') },
+    iconSpan('search', 13, 'currentColor'), zoomPctTxt);
   zoom.addEventListener('input', () => {
     const pct = Number(zoom.value);
-    zoomPct.textContent = pct + '%';
+    zoomPctTxt.textContent = pct + '%';
     if (ctx.onZoom) ctx.onZoom(pct / 100);
   });
   const ready = h('span', { class: 'xl-status-ready', dataset: { act: 'status-ready' } }, t('xl.status_ready'));
@@ -116,7 +138,7 @@ export function buildStatusBar(ctx = {}) {
   const vbtn = (mode, glyph, label) => h('button', {
     class: 'xl-vbtn' + ((ctx.viewMode || 'normal') === mode ? ' is-active' : ''),
     type: 'button', dataset: { act: 'view-' + mode }, title: t(label),
-  }, glyph);
+  }, iconSpan(VIEW_ICONS[mode] || 'home', 14, 'currentColor'));
   const viewBtns = h('span', { class: 'xl-viewbtns' },
     vbtn('normal', '▦', 'xl.act_view_normal'),
     vbtn('pagebreak', '▤', 'xl.act_view_pagebreak'),
@@ -136,7 +158,7 @@ export function buildStatusBar(ctx = {}) {
   ctx.renderSummary = (s) => { summaryEl.textContent = formatSelectionSummary(s); };
   ctx.syncZoom = (z) => {
     const p = Math.max(10, Math.min(400, Math.round(z * 100)));
-    zoom.value = String(p); zoomPct.textContent = p + '%';
+    zoom.value = String(p); zoomPctTxt.textContent = p + '%';
   };
   ctx.syncViewMode = (mode) => {
     viewBtns.querySelectorAll('.xl-vbtn').forEach((b) => b.classList.toggle('is-active', b.dataset.act === 'view-' + mode));
@@ -235,7 +257,7 @@ export function buildBackstage(ctx = {}) {
   const nav = h('nav', { class: 'xl-backstage__nav' },
     ...BS_ITEMS.map(([id, key]) => h('button', {
       class: 'xl-bs-item', type: 'button', dataset: { xlBs: id, act: 'bs-' + id },
-    }, t(key))));
+    }, iconSpan(BS_ICONS[id] || 'file', 16, 'currentColor'), h('span', { class: 'xl-bs-label' }, t(key)))));
   const verEl = h('b', { dataset: { bs: 'ver' } }, '6.0.0');
   call('app_info').then((info) => {
     if (info && info.version) verEl.textContent = String(info.version);

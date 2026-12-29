@@ -13,6 +13,7 @@ import {
   PIVOT_AGGS, buildPivot, pivotFingerprint, aggregate, extractSheetRefs,
   parseValidationRef,
 } from './gridkit.js';
+import { cellTextStyle, sparkSvg, sparkValues } from './xl/grid_v6.js';
 
 /** Eight filter operators shared by the value/condition panels. */
 export const FILTER_OPS = ['eq', 'ne', 'gt', 'lt', 'between', 'contains', 'empty', 'notempty'];
@@ -1054,6 +1055,23 @@ export function openPrintPreview(ctx = {}) {
     h('th', { class: 'v42-print-rownum' }, rowNum ? '#' : ''),
     printCols().map(({ name, i }) => h('th', { style: { width: (widths[i] || 96) + 'px' } }, `${colLetter(i + 1)} · ${name}`)));
 
+  /** V6.2 D-62-06: single source for grid / print preview / #v52-print-output cells. */
+  const printCellEl = (row, c) => {
+    const st = (row.styles && row.styles[c]) || {};
+    const { rotation, vertical } = cellTextStyle(st);
+    const attrs = { class: 'v62-print-cell' };
+    if (vertical) attrs.dataset = { vertical: '1' };
+    else if (rotation) {
+      attrs.dataset = { rotation: String(rotation) };
+      attrs.style = { '--xl-rotation': rotation + 'deg' };
+    }
+    const td = h('td', attrs, h('span', { class: 'v62-print-txt' }, String((row.cells && row.cells[c]) ?? '')));
+    const sparks = typeof ctx.sparklines === 'function' ? ctx.sparklines() : [];
+    const sp = sparks.find((s) => Number(s.r) === Number(row.r) && Number(s.c) === c + 1);
+    if (sp) td.appendChild(sparkSvg(sp, sparkValues(rowsData, sp.range)));
+    return td;
+  };
+
   const render = () => {
     const { landscape, pad, availW, perPage } = metrics();
     const sc = Number(scale.value) / 100;
@@ -1071,7 +1089,7 @@ export function openPrintPreview(ctx = {}) {
         h('thead', {}, headRow('#')),
         h('tbody', {}, data.slice(page * perPage, (page + 1) * perPage).map((row) =>
           h('tr', {}, h('td', { class: 'v42-print-rownum' }, String(row.r)),
-            printCols().map(({ i }) => h('td', {}, String((row.cells && row.cells[i]) ?? ''))))))));
+            printCols().map(({ i }) => printCellEl(row, i)))))));
     sheet.appendChild(zoom);
   };
 
@@ -1092,7 +1110,7 @@ export function openPrintPreview(ctx = {}) {
           repeatChk.checked || p === 0 ? h('thead', {}, headRow('#')) : null,
           h('tbody', {}, rows.map((row) =>
             h('tr', {}, h('td', { class: 'v42-print-rownum' }, String(row.r)),
-              printCols().map(({ i }) => h('td', {}, String((row.cells && row.cells[i]) ?? ''))))))));
+              printCols().map(({ i }) => printCellEl(row, i)))))));
       root.appendChild(pg);
     }
     document.body.appendChild(root);

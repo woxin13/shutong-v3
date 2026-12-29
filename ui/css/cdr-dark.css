@@ -529,3 +529,25 @@ body.cdr .v50-page-thumb.is-dragover {
 }
 body.cdr #v61-transform input:disabled, body.cdr #v61-transform select:disabled,
 body.cdr #v61-transform button:disabled { opacity: .45; cursor: default; }
+
+/* ---------- ⑧ V6.2 D2: effect docker folds (envelope/perspective/contour/extrude) ---------- */
+body.cdr .v62-effect-fold { border: 1px solid var(--cdr-line); border-radius: 2px; margin-bottom: 4px; }
+body.cdr .v62-effect-fold > summary {
+  padding: 4px 6px; cursor: pointer; font: 600 11px var(--font-ui);
+  color: var(--cdr-text); background: var(--cdr-panel-2); list-style: none;
+}
+body.cdr .v62-effect-fold > summary::-webkit-details-marker { display: none; }
+body.cdr .v62-effect-fold > summary::before { content: '▸ '; color: var(--cdr-accent); }
+body.cdr .v62-effect-fold[open] > summary::before { content: '▾ '; }
+body.cdr .v62-effect-body { padding: 5px 6px; border-top: 1px solid var(--cdr-line); }
+body.cdr .v62-effect-body .draw-row { margin: 3px 0; }
+body.cdr .v62-effect-body .draw-num, body.cdr .v62-effect-body .draw-sel { width: 56px; min-width: 0; }
+body.cdr .v62-effect-body .draw-sel { width: 74px; }
+body.cdr .v62-envelope-grid { display: block; width: 100%; height: auto; border: 1px solid var(--cdr-line); border-radius: 2px; cursor: crosshair; touch-action: none; }
+body.cdr .v62-effect-hint { margin-top: 3px; font: 10px var(--font-ui); color: var(--cdr-text-dim); }
+body.cdr .v62-style-subs { border-bottom-color: var(--cdr-line); }
+body.cdr .v62-style-sub.is-on { background: var(--cdr-panel-2); border-color: var(--cdr-line); color: var(--cdr-text); }
+body.cdr .v62-style-row, body.cdr .v62-cs-row { border-color: var(--cdr-line); background: var(--cdr-panel-2); }
+body.cdr .v62-style-actions .draw-text { border-color: var(--cdr-line); background: var(--cdr-input-bg); color: var(--cdr-text); }
+body.cdr .v62-tbl-style-btn { background: var(--cdr-panel-2); border-color: var(--cdr-line); color: var(--cdr-text-dim); }
+body.cdr .v62-tbl-style-btn.is-on { border-color: var(--cdr-accent); color: var(--cdr-text); }

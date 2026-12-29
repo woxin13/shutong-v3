@@ -1,0 +1,142 @@
+classDiagram
+  class CellStyle {
+    +bool bold
+    +String color
+    +String bg
+    +f32 border_width
+    +i32 text_rotation
+    +bool vertical_text
+  }
+  class SheetSpark {
+    +u32 id
+    +usize r
+    +usize c
+    +String range
+    +String kind
+    +bool markers
+    +bool show_axes
+    +bool high_low
+  }
+  class SparkOpts {
+    +bool show_axes
+    +bool high_low
+  }
+  class SheetModel {
+    +bool protected
+    +String protect_hash
+    +u32 protect_allow
+    +bool protect_transition_undo
+    +Vec~SheetSpark~ sparklines
+    +Vec~CellStyle~ styles
+    +snapshot() Snapshot
+    +restore(s Snapshot)
+    +style_range(patch Value) EditorPatch
+    +spark_add(opts SparkOpts) EditorPatch
+    +set_protected(on, hash, allow) EditorPatch
+  }
+  class Snapshot {
+    +bool protected
+    +String protect_hash
+    +u32 protect_allow
+    +Vec~CellStyle~ styles
+    +Vec~SheetSpark~ sparklines
+  }
+  class CmdGuard {
+    <<module: src/cmd.rs>>
+    +PROTECT_ALLOW_DEFAULT u32
+    +protect_hash_of(pwd str) String
+    +ensure_editable(g AppInner, op u32) AppResult
+    +editor_sheet_protect(on, password, allow) EditorPatch
+    +editor_spark_add(..., opts SparkOpts) EditorPatch
+    +check_raw_style_patch(patch Value) AppResult
+  }
+  class ProjectIO {
+    <<module: src/project.rs>>
+    +build_doc() Value
+    +sheet_from_doc(v Value) SheetModel
+    +open_from_doc(doc Value) AppResult
+  }
+  class WpsIcons {
+    <<module: xl/wps_icons.js>>
+    +WPS_ICONS Map
+    +ACT_ICON Map
+    +wpsIcon(key, opts) SVGElement
+  }
+  class RibbonBuilder {
+    <<module: xl/ribbon.js>>
+    +RIBBON_TABS Array
+    +RIBBON_TAB_ALL Array
+    +buildTabRow(ctx) HTMLElement
+    +buildGroups(ctx) HTMLElement
+    -makeControl(c, ctx, placed) HTMLElement
+    -decorateControl(el, act, ctx) HTMLElement
+  }
+  class ExcelActions {
+    <<module: xl/actions.js>>
+    +PROTECTED_DISABLED_ACTS Set
+    +disabledRegistry(allow u32) Set
+    +syncDisabled(root)
+    +makeActions(ctx) Actions
+  }
+  class GridV6 {
+    <<module: xl/grid_v6.js>>
+    +sparkSvg(sp, values) SVGElement
+    +applyCellExtras(cellEl, opts) bool
+    +cellTextStyle(st) Object
+  }
+  class PrintPreview {
+    <<module: editor/gridui.js>>
+    +openPrintPreview(ctx) Modal
+    -printCellEl(row, col, ctx) HTMLElement
+  }
+  class CdrStyles {
+    <<module: cdr/styles.js>>
+    +PRESET_OBJECT_STYLES Array
+    +mount(ctx)
+    +resolveColor(sh, target) String
+    +applyObjectStyle(id)
+    +addColorStyle(name, color)
+  }
+  class CdrEffects {
+    <<module: cdr/effects.js>>
+    +mount(ctx)
+    +clampEffects(raw) Object
+    +expand(sh) Array~DrawCommand~
+  }
+  class CdrTableStyles {
+    <<module: cdr/table_styles.js>>
+    +TABLE_PRESETS Array
+    +mount(ctx)
+    +presetOf(styleId) Object
+    +reflow(ctx) Array~Shape~
+  }
+  class DrawState {
+    <<module: draw/draw.js>>
+    +Array~Shape~ shapes
+    +Array~Page~ pages
+    +Array~ObjectStyle~ objectStyles
+    +Array~ColorStyle~ colorStyles
+    +snapshot() String
+    +restoreSnapshot(str)
+    +projectJson() String
+    +drawScene(c, opts)
+    +buildSvg(grid, transparent)
+    +cdrCtx Object
+  }
+
+  CellStyle *-- SheetModel : styles[]
+  SheetSpark *-- SheetModel : sparklines[]
+  SheetModel --> Snapshot : snapshot/restore
+  CmdGuard --> SheetModel : guards + finish
+  CmdGuard ..> SparkOpts : optional arg
+  ProjectIO --> SheetModel : stproj read/write
+  WpsIcons <.. RibbonBuilder : ACT_ICON / wpsIcon
+  RibbonBuilder --> ExcelActions : data-act dispatch
+  RibbonBuilder --> PrintPreview : anchor ctx
+  GridV6 --> PrintPreview : sparkSvg / cellTextStyle
+  CdrStyles --> DrawState : ctx mutation + snapshot
+  CdrEffects --> DrawState : expand in drawScene/buildSvg
+  CdrTableStyles --> DrawState : reflow + styleId
+  DrawState --> CdrStyles : resolveColor
+  DrawState --> CdrEffects : expand
+  DrawState --> CdrTableStyles : presetOf / reflow

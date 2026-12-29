@@ -464,3 +464,123 @@
 .editor-drawer--xl ~ .popover #v61-border-width{width:62px;height:24px;padding:0 4px;font:400 11.5px/1 var(--font-ui)}
 .editor-drawer--xl ~ .popover .v61-border-mode{height:26px;font:400 11.5px/1 var(--font-ui);cursor:pointer}
 
+/* ===== V6.2 X-1…X-8 WPS 表格图形化（加法覆盖；锁 --xl-title / 32px / 7 组名） ===== */
+.editor-drawer{
+  --wps-green:#2E9E5B; --wps-blue:#2B6CB0; --wps-orange:#E8912D; --wps-red:#C83E3E;
+  --xl-tabbar:#F4F6F5; --xl-ribbon:#FFFFFF; --xl-ribbon-line:#E2E6E4; --xl-group-label:#6B7280;
+}
+.editor-drawer .xl-tab.is-active,
+.editor-drawer .editor-ribbon-tab.is-active{border-bottom-color:var(--wps-green)}
+.editor-drawer .v41-sheettab.is-active{border-bottom-color:var(--wps-green)}
+.editor-drawer .xl-ico{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;pointer-events:none;line-height:0}
+.editor-drawer .xl-ico svg{display:block;pointer-events:none;flex-shrink:0}
+.editor-drawer .xl-titlebar .xl-ico svg{stroke:var(--xl-title-fg)}
+.editor-drawer .v41-qat button{padding:0 3px}
+.editor-drawer .v41-qat .xl-ico svg{width:16px;height:16px}
+
+/* 白底功能区 + 7 组预算 1140 body + 98 padding + 6 border + 16 ribbon padding = 1260 <= 1288 @1320 */
+.editor-drawer .editor-ribbon{min-height:104px;padding:6px 8px 4px;background:var(--xl-ribbon);overflow-x:auto;overflow-y:hidden}
+.editor-drawer .v41-ribbon-group[data-ribbon-tab="home"]{padding:0 7px}
+.editor-drawer .v41-ribbon-group[data-ribbon-tab="home"] .v41-ribbon-group__body{
+  display:flex;flex-wrap:wrap;align-items:center;align-content:center;gap:2px;min-height:76px;
+}
+.editor-drawer .v41-ribbon-group[data-ribbon-tab="home"][data-group="xl.grp_clipboard"] .v41-ribbon-group__body{max-width:130px}
+.editor-drawer .v41-ribbon-group[data-ribbon-tab="home"][data-group="xl.grp_font"] .v41-ribbon-group__body{max-width:180px}
+.editor-drawer .v41-ribbon-group[data-ribbon-tab="home"][data-group="xl.grp_alignment"] .v41-ribbon-group__body{max-width:190px}
+.editor-drawer .v41-ribbon-group[data-ribbon-tab="home"][data-group="xl.grp_number"] .v41-ribbon-group__body{max-width:140px}
+.editor-drawer .v41-ribbon-group[data-ribbon-tab="home"][data-group="xl.grp_styles"] .v41-ribbon-group__body{max-width:140px}
+.editor-drawer .v41-ribbon-group[data-ribbon-tab="home"][data-group="xl.grp_cells"] .v41-ribbon-group__body{max-width:115px}
+.editor-drawer .v41-ribbon-group[data-ribbon-tab="home"][data-group="xl.grp_editing"] .v41-ribbon-group__body{max-width:245px}
+
+/* 大图标按钮：36px 高 / 22px SVG / 10.5px 标签 */
+.editor-drawer .v41-ribbon-group .ed-btn.xl-wps-btn,
+.editor-drawer .v41-ribbon-group[data-ribbon-tab="home"] .ed-btn.xl-wps-btn,
+.editor-drawer .v41-ribbon-group[data-ribbon-tab="home"] .ed-tb.xl-wps-btn{
+  position:relative;width:44px;min-width:44px;max-width:44px;height:36px;padding:2px 1px;gap:1px;
+  border:1px solid transparent;border-radius:2px;background:transparent;color:var(--xl-icon);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer;
+  font:400 10.5px/12px var(--font-ui);backdrop-filter:none;
+}
+.editor-drawer .ed-btn.xl-wps-btn .xl-ico svg,
+.editor-drawer .ed-tb.xl-wps-btn .xl-ico svg{width:22px;height:22px}
+.editor-drawer .ed-btn.xl-wps-btn .xl-ico-label,
+.editor-drawer .ed-tb.xl-wps-btn .xl-ico-label{
+  display:block;max-width:100%;font:400 10.5px/12px var(--font-ui);white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;text-align:center;color:var(--xl-tab-fg);
+}
+.editor-drawer .ed-btn.xl-wps-btn:hover,
+.editor-drawer .ed-tb.xl-wps-btn:hover{background:rgba(46,158,91,.10);border-color:rgba(46,158,91,.25)}
+.editor-drawer .ed-btn.xl-wps-btn.is-on,
+.editor-drawer .ed-btn.xl-wps-btn[aria-pressed="true"],
+.editor-drawer .ed-tb.xl-wps-btn.is-on,
+.editor-drawer .ed-tb.xl-wps-btn[aria-pressed="true"]{
+  background:rgba(46,158,91,.16);color:var(--wps-green);border-color:rgba(46,158,91,.45)
+}
+.editor-drawer .ed-btn.xl-wps-btn[disabled],
+.editor-drawer .ed-tb.xl-wps-btn[disabled]{opacity:.42;cursor:default;background:transparent}
+
+/* 下拉箭头（8x8 CSS 三角，pointer-events:none） */
+.editor-drawer .ed-btn.xl-wps-btn__drop::after,
+.editor-drawer .xl-wps-ctl.xl-wps-btn__drop::after{
+  content:"";position:absolute;right:2px;bottom:2px;width:0;height:0;
+  border-left:4px solid transparent;border-right:4px solid transparent;border-top:5px solid var(--xl-group-label);
+  pointer-events:none;
+}
+
+/* 次操作小按钮：24px / 16px SVG，不带 .xl-wps-btn */
+.editor-drawer .v41-ribbon-group .ed-btn.xl-wps-mini,
+.editor-drawer .v41-ribbon-group[data-ribbon-tab="home"] .ed-btn.xl-wps-mini{
+  position:relative;height:24px;min-width:24px;max-width:84px;padding:0 4px;gap:2px;border-radius:2px;
+  flex-direction:row;font:400 10px/12px var(--font-ui);
+}
+.editor-drawer .ed-btn.xl-wps-mini .xl-ico svg{width:16px;height:16px}
+.editor-drawer .ed-btn.xl-wps-mini .xl-ico-label{max-width:60px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.editor-drawer .ed-btn.xl-wps-mini:hover{background:rgba(46,158,91,.10)}
+
+/* 复合控件 / 下拉选择：兄弟 SVG，绝不往 input 插子节点 */
+.editor-drawer .xl-wps-ctl{
+  position:relative;height:28px;display:inline-flex;align-items:center;gap:2px;padding:0 2px;
+  border:1px solid transparent;border-radius:2px;flex-shrink:0;
+}
+.editor-drawer .xl-wps-ctl .xl-ico svg{width:16px;height:16px}
+.editor-drawer .xl-wps-ctl .xl-ico-label{max-width:46px;font:400 10px/12px var(--font-ui);color:var(--xl-group-label);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.editor-drawer .xl-wps-ctl .xl-combo,
+.editor-drawer .xl-wps-ctl .select,
+.editor-drawer .xl-wps-ctl .ed-numsel,
+.editor-drawer .v41-ribbon-group[data-ribbon-tab="home"] .xl-combo,
+.editor-drawer .v41-ribbon-group[data-ribbon-tab="home"] .ed-numsel,
+.editor-drawer .v41-ribbon-group[data-ribbon-tab="home"] .ed-numfmt-wrap .select{
+  height:28px;min-width:46px;padding:0 3px;border:1px solid var(--xl-input-line);border-radius:2px;
+  background:#FFFFFF;color:var(--xl-cell-fg);font:400 11px/1 var(--font-ui);
+}
+.editor-drawer .v41-ribbon-group[data-ribbon-tab="home"] .ed-color,
+.editor-drawer .xl-wps-ctl .ed-color{width:22px;height:22px;padding:1px;border:1px solid var(--xl-input-line);border-radius:2px}
+.editor-drawer .xl-wps-ctl .ed-seg .ed-tb{height:22px;min-width:20px}
+
+/* X-5 backstage / 状态栏 WPS 绿细节 */
+.editor-drawer .xl-bs-item{display:flex;align-items:center;gap:9px}
+.editor-drawer .xl-bs-item .xl-ico svg{width:16px;height:16px}
+.editor-drawer .xl-bs-item.is-active{box-shadow:inset 3px 0 0 var(--wps-green)}
+.editor-drawer .xl-vbtn,.editor-drawer .xl-zoom-pct{padding:0 3px;gap:2px}
+.editor-drawer .xl-vbtn .xl-ico svg,.editor-drawer .xl-zoom-pct .xl-ico svg{width:14px;height:14px}
+.editor-drawer .xl-zoom-pct{width:auto;min-width:48px;display:inline-flex;align-items:center;justify-content:flex-end}
+
+/* V6.2 E2：文字方向与竖排（网格 / 打印预览 / #v52-print-output 单源一致） */
+.editor-drawer .eg-cell[data-rotation] .eg-txt{
+  display:inline-block;max-width:100%;transform:rotate(var(--xl-rotation,0deg));transform-origin:center center;
+  text-align:center;white-space:normal;overflow:hidden;text-overflow:ellipsis;
+}
+.editor-drawer .eg-cell[data-vertical="1"] .eg-txt{
+  display:inline-block;writing-mode:vertical-rl;text-orientation:upright;white-space:normal;
+  max-height:100%;overflow:hidden;text-overflow:ellipsis;
+}
+.v62-print-cell{position:relative;vertical-align:middle;overflow:hidden}
+.v62-print-cell .v62-print-txt{display:inline-block;max-width:100%}
+.v62-print-cell[data-rotation] .v62-print-txt{
+  transform:rotate(var(--xl-rotation,0deg));transform-origin:center center;white-space:normal;
+}
+.v62-print-cell[data-vertical="1"] .v62-print-txt{
+  writing-mode:vertical-rl;text-orientation:upright;white-space:normal;max-height:100%;
+}
+.v62-print-cell .xl-spark{position:absolute;right:2px;bottom:1px;pointer-events:none}
+

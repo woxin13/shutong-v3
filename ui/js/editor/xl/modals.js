@@ -64,16 +64,65 @@ export function openHideMenu(anchor, ctx = {}) {
   return openPopover(anchor, h('div', { class: 'xl-popover' }, menu), { width: 185 });
 }
 
-/** E6: Protect sheet confirmation (no password; explicitly states not encryption). */
+/** E1 (V6.2): protection password + 7 "allow" operation bit checkboxes. */
+export const PROTECT_ALLOW_BITS = [1, 2, 4, 8, 16, 32, 64];
+
+/** Full literal keys so the static i18n scan resolves every allow-bit label. */
+function allowLabels() {
+  return {
+    1: t('xl.protect_allow_1'), 2: t('xl.protect_allow_2'), 4: t('xl.protect_allow_4'),
+    8: t('xl.protect_allow_8'), 16: t('xl.protect_allow_16'), 32: t('xl.protect_allow_32'),
+    64: t('xl.protect_allow_64'),
+  };
+}
+
 export function openProtectModal(ctx = {}) {
+  const pwd = h('input', {
+    class: 'input', type: 'password', placeholder: t('xl.protect_password_ph'),
+    autocomplete: 'new-password', spellcheck: 'false', dataset: { act: 'protect-password' },
+  });
+  const labels = allowLabels();
+  const checks = PROTECT_ALLOW_BITS.map((bit) => ({
+    bit,
+    inp: h('input', { type: 'checkbox', checked: bit === 1 || bit === 2, dataset: { act: 'protect-allow', bit: String(bit) } }),
+  }));
   const body = h('div', { class: 'xl-modal-body' },
-    h('p', { style: { margin: 0 } }, t('xl.protect_msg')),
-    h('p', { style: { margin: 0, fontWeight: 600, color: 'var(--xl-error)' } }, t('xl.protect_note')));
+    h('p', { style: { margin: '0 0 8px' } }, t('xl.protect_msg')),
+    h('label', { class: 'xl-field' }, h('span', {}, t('xl.protect_password')), pwd),
+    h('div', { style: { margin: '10px 0 4px', fontWeight: 600 } }, t('xl.protect_allow_title')),
+    h('div', { class: 'xl-checks', dataset: { act: 'protect-allow-list' } },
+      checks.map(({ bit, inp }) => h('label', {}, inp, ' ' + labels[bit]))),
+    h('p', { style: { margin: '10px 0 0', fontWeight: 600, color: 'var(--xl-error)' } }, t('xl.protect_note')));
   openModal({
     title: t('xl.protect_title'), body, size: 'sm',
     buttons: [
       { label: t('common.cancel'), kind: 'ghost' },
-      { label: t('xl.protect_ok'), kind: 'primary', onClick: () => { if (ctx.onConfirm) ctx.onConfirm(); } },
+      { label: t('xl.protect_ok'), kind: 'primary', datasetAct: 'protect-ok', onClick: () => {
+        const allow = checks.reduce((mask, { bit, inp }) => mask | (inp.checked ? bit : 0), 0);
+        if (ctx.onConfirm) ctx.onConfirm({ password: pwd.value, allow });
+      } },
+    ],
+  });
+}
+
+/** E1 (V6.2): password confirmation before removing sheet protection. */
+export function openUnprotectModal(ctx = {}) {
+  const pwd = h('input', {
+    class: 'input', type: 'password', placeholder: t('xl.protect_unprotect_ph'),
+    autocomplete: 'current-password', spellcheck: 'false', dataset: { act: 'unprotect-password' },
+  });
+  const err = h('div', { class: 'xl-err' }, '');
+  const body = h('div', { class: 'xl-modal-body' },
+    h('label', { class: 'xl-field' }, h('span', {}, t('xl.protect_unprotect_title')), pwd),
+    err);
+  openModal({
+    title: t('xl.protect_unprotect_title'), body, size: 'sm',
+    buttons: [
+      { label: t('common.cancel'), kind: 'ghost' },
+      { label: t('xl.protect_unprotect'), kind: 'primary', datasetAct: 'unprotect-ok', onClick: () => {
+        err.textContent = '';
+        if (ctx.onConfirm) ctx.onConfirm(pwd.value);
+      } },
     ],
   });
 }
@@ -92,10 +141,13 @@ export function openSparkModal(ctx = {}) {
   const rangeInp = h('input', { type: 'text', value: defRange, spellcheck: 'false' });
   const posInp = h('input', { type: 'text', value: defPos, spellcheck: 'false' });
   const kindSel = h('select', {},
-    h('option', { value: 'line', selected: !sp || sp.kind === 'line' ? 'selected' : null }, t('xl.spark_line')),
-    h('option', { value: 'column', selected: sp && sp.kind === 'column' ? 'selected' : null }, t('xl.spark_column')));
+    ...[['line', 'xl.spark_line'], ['column', 'xl.spark_column'],
+      ['winloss', 'xl.spark_winloss'], ['stacked', 'xl.spark_stacked']].map(([v, key]) =>
+      h('option', { value: v, selected: (sp ? sp.kind : 'line') === v ? 'selected' : null }, t(key))));
   const colorInp = h('input', { type: 'color', value: sp && /^#[0-9a-fA-F]{6}$/.test(sp.color) ? sp.color : '#107C41' });
-  const markers = h('input', { type: 'checkbox', checked: !!(sp && sp.markers) });
+  const markers = h('input', { type: 'checkbox', checked: !!(sp && (sp.markers || sp.high_low)) });
+  const showAxes = h('input', { type: 'checkbox', checked: !!(sp && sp.show_axes), dataset: { act: 'spark-axes' } });
+  const highLow = h('input', { type: 'checkbox', checked: !!(sp && sp.high_low), dataset: { act: 'spark-high-low' } });
   const err = h('div', { class: 'xl-err' }, '');
   const body = h('div', { class: 'xl-modal-body' },
     h('label', { class: 'xl-field' }, h('span', {}, t('xl.spark_range')), rangeInp),
@@ -104,20 +156,26 @@ export function openSparkModal(ctx = {}) {
     h('div', { class: 'xl_form_inline' },
       h('span', {}, t('xl.spark_color')), colorInp,
       h('label', {}, markers, ' ' + t('xl.spark_markers'))),
+    h('div', { class: 'xl_form_inline', style: { marginTop: '6px' } },
+      h('label', {}, showAxes, ' ' + t('xl.spark_axes')),
+      h('label', {}, highLow, ' ' + t('xl.spark_high_low'))),
     err);
   openModal({
     title: t(sp ? 'xl.spark_edit' : 'xl.spark_title'),
     body, size: 'sm',
     buttons: [
       { label: t('common.cancel'), kind: 'ghost' },
-      { label: t('common.ok'), kind: 'primary', onClick: () => {
+      { label: t('common.ok'), kind: 'primary', datasetAct: 'spark-ok', onClick: () => {
         const range = rangeInp.value.trim();
         const pos = posInp.value.trim();
         if (!/^[A-Za-z$0-9]+:[A-Za-z$0-9]+$/.test(range) || !/^[A-Za-z$0-9]+$/.test(pos)) {
           err.textContent = t('xl.spark_invalid'); return false;
         }
         err.textContent = '';
-        if (ctx.onApply) ctx.onApply({ id: sp && sp.id, range, pos, kind: kindSel.value, color: colorInp.value, markers: markers.checked });
+        if (ctx.onApply) ctx.onApply({
+          id: sp && sp.id, range, pos, kind: kindSel.value, color: colorInp.value,
+          markers: markers.checked, show_axes: showAxes.checked, high_low: highLow.checked,
+        });
       } },
     ],
   });

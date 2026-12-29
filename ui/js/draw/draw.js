@@ -23,6 +23,9 @@ import * as CdrTable from './cdr/table.js';
 import * as CdrTransformDocker from './cdr/transform_docker.js';
 import * as CdrGuides from './cdr/guides.js';
 import * as CdrPageSort from './cdr/page_sort.js';
+import * as CdrStyles from './cdr/styles.js';
+import * as CdrEffects from './cdr/effects.js';
+import * as CdrTableStyles from './cdr/table_styles.js';
 
 // V5.2 M3: W/H/PAPER_BG are the active page's geometry (dynamic per page).
 const DEFAULT_W = 1600;
@@ -231,6 +234,9 @@ let action = null;
 let showPageFx = true;
 let sceneBgGrad = null;
 let cdrCtx = null;
+// V6.2 D1: document-level object/color style libraries (top-level optional .sdraw keys).
+let objectStyles = CdrStyles.normalizeObjectStyles();
+let colorStyles = CdrStyles.normalizeColorStyles();
 let editingText = null;
 let editBefore = null;
 let editIsNew = false;
@@ -298,7 +304,8 @@ function h(tag, attrs = {}, ...children) {
 /* ------------------------------------------------------------------ history */
 function snapshot() {
   syncPageFromState();
-  return JSON.stringify({ shapes, layers, activeLayer, nextGroup, userGuides, showRulers, pages, activePage });
+  return JSON.stringify({ shapes, layers, activeLayer, nextGroup, userGuides, showRulers, pages, activePage,
+    objectStyles, colorStyles });
 }
 function restoreSnapshot(str) {
   let d;
@@ -311,8 +318,12 @@ function restoreSnapshot(str) {
     nextGroup = 1;
     userGuides = [];
     showRulers = true;
+    objectStyles = CdrStyles.normalizeObjectStyles();
+    colorStyles = CdrStyles.normalizeColorStyles();
   } else {
     shapes = Array.isArray(d.shapes) ? d.shapes : [];
+    objectStyles = CdrStyles.normalizeObjectStyles(d.objectStyles);
+    colorStyles = CdrStyles.normalizeColorStyles(d.colorStyles);
     layers = Array.isArray(d.layers) && d.layers.length ? d.layers : defaultLayers();
     activeLayer = d.activeLayer || layers[0].id;
     nextGroup = Number(d.nextGroup) || 1;
@@ -338,6 +349,7 @@ function restoreSnapshot(str) {
   renderPageThumbs();
   syncPageSetupInputs();
   if (cdrCtx && cdrCtx.refreshGuideList) cdrCtx.refreshGuideList();
+  if (cdrCtx) { CdrStyles.syncPanels(cdrCtx); CdrEffects.syncPanels(cdrCtx); CdrTableStyles.syncPanels(cdrCtx); }
 }
 function commitHistory(before) {
   if (!before || before === snapshot()) return;
@@ -1697,10 +1709,13 @@ function drawShape(c, sh, hideText = false, transparent = true, noFilter = false
   if (!noFilter) applyCanvasTransform(c, sh);
   const width = Math.max(0.5, Number(sh.width) || 1);
   c.lineWidth = width;
-  const strokeCol = sh.stroke === 'none' || sh.stroke === '' ? '' : (sh.stroke || '#0f172a');
+  // V6.2 D1: resolve document-level colorStyle:<name> for Canvas, keeping sh refs intact.
+  const resolvedStroke = cdrCtx && cdrCtx.resolveColor ? cdrCtx.resolveColor(sh, 'stroke') : sh.stroke;
+  const resolvedFill = cdrCtx && cdrCtx.resolveColor ? cdrCtx.resolveColor(sh, 'fill') : sh.fill;
+  const strokeCol = resolvedStroke === 'none' || resolvedStroke === '' ? '' : (resolvedStroke || '#0f172a');
   c.strokeStyle = strokeCol || 'rgba(0,0,0,0)';
-  const patternActive = sh.fill === 'pattern' && canFillShape(sh) && !!sh.pattern;
-  const fill = patternActive ? 'none' : (sh.fill && sh.fill !== 'none' ? sh.fill : 'none');
+  const patternActive = resolvedFill === 'pattern' && canFillShape(sh) && !!sh.pattern;
+  const fill = patternActive ? 'none' : (resolvedFill && resolvedFill !== 'none' ? resolvedFill : 'none');
   const doFill = fill !== 'none' || patternActive;
   const rg = radialGradientGeom(sh);
   const gp = rg ? null : gradientEndpoints(sh);
@@ -2040,7 +2055,13 @@ function drawScene(c, opts = {}) {
     }
     c.restore();
   }
-  for (const sh of visibleShapes()) drawShape(c, sh, opts.hideEditing === sh, opts.transparent !== false);
+  // V6.2 D2 (D-62-09): effects are expanded BEFORE the filterChain/textOnPath early-exit
+  // branches so Canvas and all four export formats render the identical geometry.
+  for (const sh of visibleShapes()) {
+    const cmds = CdrEffects.expand(sh, cdrCtx);
+    if (cmds.isPlain) { drawShape(c, sh, opts.hideEditing === sh, opts.transparent !== false); continue; }
+    for (const cmd of cmds.slice().sort((a, b) => a.zRank - b.zRank)) CdrEffects.drawEffectCommand(c, cmd);
+  }
   if (!opts.forExport) {
     // V4.1 R4: user guides are edit-only and never enter PNG/SVG/JPEG/PDF exports.
     drawUserGuides(c);
@@ -3561,6 +3582,7 @@ function updatePanels() {
   renderHistory();
   renderFilterChain();
   document.querySelectorAll('.v50-bool-btn').forEach((b) => { b.disabled = editableSelection().length < 2; });
+  if (cdrCtx) { CdrStyles.syncPanels(cdrCtx); CdrEffects.syncPanels(cdrCtx); CdrTableStyles.syncPanels(cdrCtx); }
 }
 
 // CorelDRAW-style precise placement from the property bar. X/Y move the
@@ -3810,6 +3832,9 @@ function projectJson() {
     showRulers,
     // V5.4 M1/M2: optional document presets; older files simply omit them.
     exportPreset: exportPresetOf(), palette: customPalette.slice(),
+    // V6.2 D1 optional document style libraries (old readers ignore unknown keys).
+    objectStyles: JSON.parse(JSON.stringify(objectStyles)),
+    colorStyles: JSON.parse(JSON.stringify(colorStyles)),
     // V4.x compatibility mirror: top-level shapes/layers/userGuides = pages[activePage]
     userGuides: JSON.parse(JSON.stringify(cur.userGuides || userGuides)),
     shapes: JSON.parse(JSON.stringify(cur.shapes || shapes)),
@@ -3873,6 +3898,9 @@ async function openProject() {
     restoreSnapSettings(d.snap);
     restoreExportPreset(d.exportPreset);
     restorePalette(d.palette);
+    // V6.2 D1: optional style libraries; old .sdraw files keep current defaults.
+    objectStyles = CdrStyles.normalizeObjectStyles(d.objectStyles);
+    colorStyles = CdrStyles.normalizeColorStyles(d.colorStyles);
     for (const pg of pages) {
       for (const sh of pg.shapes) {
         if (!sh.width && sh.type !== 'text' && sh.type !== 'image') sh.width = 2;
@@ -4006,12 +4034,20 @@ function buildSvg(grid, transparent, arg3 = null, arg4 = null) {
   }
   const f = (v) => Number(v).toFixed(2);
   for (const [index, sh] of visibleShapes().entries()) {
+    // V6.2 D2 (D-62-09): pre-expand effects before filterChain/textOnPath early exits.
+    const cmds = CdrEffects.expand(sh, cdrCtx);
+    if (!cmds.isPlain) {
+      for (const cmd of cmds.slice().sort((a, b) => a.zRank - b.zRank)) parts.push(CdrEffects.effectCommandSvg(cmd));
+      continue;
+    }
     const out = [];
     const op = sh.opacity === undefined ? 1 : clamp(Number(sh.opacity), 0.05, 1);
     const sw = Math.max(0.5, Number(sh.width) || 1);
-    const st = sh.stroke === 'none' || sh.stroke === '' ? 'none' : (sh.stroke || '#0f172a');
-    const patternActive = sh.fill === 'pattern' && canFillShape(sh) && !!sh.pattern;
-    const fill = patternActive ? 'none' : (sh.fill && sh.fill !== 'none' ? sh.fill : 'none');
+    const resolvedStroke = cdrCtx && cdrCtx.resolveColor ? cdrCtx.resolveColor(sh, 'stroke') : sh.stroke;
+    const resolvedFill = cdrCtx && cdrCtx.resolveColor ? cdrCtx.resolveColor(sh, 'fill') : sh.fill;
+    const st = resolvedStroke === 'none' || resolvedStroke === '' ? 'none' : (resolvedStroke || '#0f172a');
+    const patternActive = resolvedFill === 'pattern' && canFillShape(sh) && !!sh.pattern;
+    const fill = patternActive ? 'none' : (resolvedFill && resolvedFill !== 'none' ? resolvedFill : 'none');
     const dash = svgDash(sh.dash);
     const sattr = strokeAttrs(sh);
     const opAttr = op < 0.999 ? ` opacity="${f(op)}"` : '';
@@ -5048,6 +5084,7 @@ function removePage(idx = activePage) {
   syncPageFromState();
   pages.splice(idx, 1);
   loadPage(Math.min(idx, pages.length - 1));
+  CdrTableStyles.reflow(cdrCtx);
   commitHistory(before);
   flash(t('draw.page_deleted'));
   return true;
@@ -5059,6 +5096,7 @@ function reorderPage(from, to) {
   const [p] = pages.splice(from, 1);
   pages.splice(to, 0, p);
   loadPage(to);
+  CdrTableStyles.reflow(cdrCtx);
   commitHistory(before);
 }
 function renamePage(idx, name) {
@@ -5138,6 +5176,7 @@ function applyPageSetup(patch = {}) {
   }
   syncPageGeometry();
   fitView(); paintRulers(); renderPageThumbs();
+  CdrTableStyles.reflow(cdrCtx);
   commitHistory(before);
   redraw(); updatePanels(); syncPageSetupInputs();
   return { width: W, height: H, background: PAPER_BG, unit: doc.unit,
@@ -5929,7 +5968,7 @@ cdrCtx = {
   commitCellEdit: (cancel = false) => CdrTable.commitCellEdit(cancel, cdrCtx),
   tableOps: CdrTable.tableOps,
   tableLayout: (sh) => CdrTable.tableLayout(sh),
-  effectiveCellStyle: (sh, r, c) => CdrTable.effectiveCellStyle(sh, r, c),
+  effectiveCellStyle: (sh, r, c) => CdrTable.effectiveCellStyle(sh, r, c, cdrCtx),
   cellGeometry: (sh, r, c) => CdrTable.cellGeometry(sh, r, c),
   hitTableCell: (sh, x, y) => CdrTable.hitTableCell(sh, x, y),
   renderTableCanvas: (c, sh) => CdrTable.renderCanvas(c, sh, cdrCtx),
@@ -5941,9 +5980,26 @@ cdrCtx = {
   refreshGuideList: () => CdrGuides.refreshGuideList(cdrCtx),
   openTransformDocker: () => switchDocker('transform'),
   transformDockerFields: () => CdrTransformDocker.fields(cdrCtx),
+  // V6.2 B-line: styles / effects / table styles ctx (all document state stays in draw.js)
+  get objectStylesRef() { return objectStyles; },
+  set objectStylesRef(v) { objectStyles = CdrStyles.normalizeObjectStyles(v); },
+  get colorStylesRef() { return colorStyles; },
+  set colorStylesRef(v) { colorStyles = CdrStyles.normalizeColorStyles(v); },
+  resolveColor: (sh, target) => CdrStyles.resolveColor(sh, target, cdrCtx),
+  get activePageIndex() { return activePage; },
+  loadPage, makePage,
+  tableStylePresets: CdrTableStyles.TABLE_PRESETS,
+  presetOf: (styleId) => CdrTableStyles.presetOf(styleId),
+  setTableStyle: (styleId) => CdrTableStyles.setTableStyle(styleId, cdrCtx),
+  setTableFlow: (enabled, startPage) => CdrTableStyles.setTableFlow(enabled, startPage, cdrCtx),
+  reflowTable: () => CdrTableStyles.reflow(cdrCtx),
+  effectOrder: CdrEffects.EFFECT_ORDER.slice(),
 };
 
 CdrChrome.mount(cdrCtx);
+CdrStyles.mount(cdrCtx);
+CdrEffects.mount(cdrCtx);
+CdrTableStyles.mount(cdrCtx);
 CdrTable.mount(cdrCtx);
 CdrTransformDocker.mount(cdrCtx);
 CdrGuides.mount(cdrCtx);
@@ -6182,7 +6238,7 @@ window.__draw = {
   tableOps: CdrTable.tableOps,
   tableLayout: (sh) => CdrTable.tableLayout(sh),
   hitTableCell: (sh, x, y) => CdrTable.hitTableCell(sh, x, y),
-  effectiveCellStyle: (sh, r, c) => CdrTable.effectiveCellStyle(sh, r, c),
+  effectiveCellStyle: (sh, r, c) => CdrTable.effectiveCellStyle(sh, r, c, cdrCtx),
   get editingTableCell() { return editingTableCell ? { ...editingTableCell } : null; },
   get tableSelection() { return tableSelection ? { ...tableSelection } : null; },
   set tableSelection(v) { tableSelection = v && typeof v === 'object' ? { ...v } : null; },
@@ -6193,4 +6249,37 @@ window.__draw = {
   guideList: () => CdrGuides.guideList(cdrCtx),
   openGuidesPanel: () => CdrGuides.openGuidesPanel(cdrCtx),
   reorderPages: (from, to) => reorderPage(from, to),
+  // V6.2 B-line debug hooks (purely additive; all V5.4/V6.0/V6.1 keys preserved)
+  get objectStyles() { return JSON.parse(JSON.stringify(objectStyles)); },
+  get colorStyles() { return JSON.parse(JSON.stringify(colorStyles)); },
+  resolveColor: (sh, target) => CdrStyles.resolveColor(sh, target, cdrCtx),
+  createObjectStyle: (opts = {}) => CdrStyles.createObjectStyle(cdrCtx, opts),
+  applyObjectStyle: (id) => CdrStyles.applyObjectStyle(id, cdrCtx),
+  updateObjectStyle: (id) => CdrStyles.updateObjectStyle(id, cdrCtx),
+  deleteObjectStyle: (id) => CdrStyles.deleteObjectStyle(id, cdrCtx),
+  renameObjectStyle: (id, name) => CdrStyles.renameObjectStyle(id, name, cdrCtx),
+  addColorStyle: (name, color) => CdrStyles.addColorStyle(name, color, cdrCtx),
+  setColorStyle: (name, color) => CdrStyles.setColorStyle(name, color, cdrCtx),
+  renameColorStyle: (oldName, name) => CdrStyles.renameColorStyle(oldName, name, cdrCtx),
+  deleteColorStyle: (name) => CdrStyles.deleteColorStyle(name, cdrCtx),
+  get shapeEffects() { return CdrEffects.shapeEffects(cdrCtx); },
+  effectOrder: CdrEffects.EFFECT_ORDER.slice(),
+  clampEffects: (raw) => CdrEffects.clampEffects(raw),
+  effectExpand: (sh) => CdrEffects.expand(sh || primary(), cdrCtx),
+  setEffectEx: (kind, params) => CdrEffects.setEffectEx(kind, params, cdrCtx),
+  clearEffects: () => CdrEffects.clearEffects(cdrCtx),
+  get tableStylePresets() { return CdrTableStyles.TABLE_PRESETS.map((p) => ({ ...p })); },
+  setTableStyle: (styleId) => CdrTableStyles.setTableStyle(styleId, cdrCtx),
+  setTableFlow: (enabled, startPage) => {
+    const before = snapshot();
+    const ok = CdrTableStyles.setTableFlow(enabled, startPage, cdrCtx);
+    if (ok) commitHistory(before);
+    return ok;
+  },
+  reflowTable: () => {
+    const before = snapshot();
+    const res = CdrTableStyles.reflow(cdrCtx);
+    commitHistory(before);
+    return res;
+  },
 };
