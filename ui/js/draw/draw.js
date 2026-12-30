@@ -26,6 +26,8 @@ import * as CdrPageSort from './cdr/page_sort.js';
 import * as CdrStyles from './cdr/styles.js';
 import * as CdrEffects from './cdr/effects.js';
 import * as CdrTableStyles from './cdr/table_styles.js';
+import * as CdrCallouts from './cdr/callouts.js';
+import * as CdrFillDialog from './cdr/fill_dialog.js';
 
 // V5.2 M3: W/H/PAPER_BG are the active page's geometry (dynamic per page).
 const DEFAULT_W = 1600;
@@ -385,6 +387,14 @@ function editableSelection() { return selection.filter(isEditable); }
 function canFillShape(sh) {
   return !!sh && !['image', 'text', 'line', 'arrow', 'darrow'].includes(sh.type) && (sh.type !== 'path' || !!sh.closed);
 }
+/** V6.3 D1: callout bounds come from single-source geometry (box + lead endpoint). */
+function calloutBounds(sh) {
+  const g = CdrCallouts.geometry(sh);
+  const xs = g.hull.map((p) => p.x), ys = g.hull.map((p) => p.y);
+  const x0 = Math.min(...xs) - 4, y0 = Math.min(...ys) - 4;
+  const x1 = Math.max(...xs) + 4, y1 = Math.max(...ys) + 4;
+  return { x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0) };
+}
 function groups() {
   const g = new Map();
   for (const sh of shapes) if (sh.groupId) {
@@ -622,6 +632,7 @@ function textMetrics(sh) {
   return { w: lay.boxW + 4, h: lay.boxH + 2, lines: lay.lines, size: lay.size };
 }
 function geomBox(sh) {
+  if (sh.type === 'callout') return calloutBounds(sh);
   if (sh.type === 'ellipse') {
     const rx = Math.abs(sh.rx), ry = Math.abs(sh.ry);
     return { x: sh.cx - rx, y: sh.cy - ry, w: rx * 2, h: ry * 2 };
@@ -652,6 +663,7 @@ function boxOf(sh) {
     case 'ellipse':
       return geomBox(sh);
     case 'text': { const m = textMetrics(sh); return { x: sh.x - 2, y: sh.y - 2, w: m.w + 4, h: m.h + 4 }; }
+    case 'callout': return calloutBounds(sh);
     default: return { x: 0, y: 0, w: 0, h: 0 };
   }
 }
@@ -1463,6 +1475,7 @@ function toggleChartFitLine(on) {
 
 /* geometry extraction for cheap move / resize originals */
 function geomOf(sh) {
+  if (sh && sh.type === 'callout') return CdrCallouts.normalizeCallout(sh);
   switch (sh.type) {
     case 'path': return {
       points: (sh.points || []).map((p) => [p[0], p[1]]),
@@ -1477,6 +1490,7 @@ function geomOf(sh) {
   }
 }
 function setGeom(sh, g, dx = 0, dy = 0) {
+  if (sh.type === 'callout') { CdrCallouts.translateFrom(sh, g, dx, dy); return; }
   switch (sh.type) {
     case 'path':
       if (sh.nodes && g.nodes) {
@@ -1494,6 +1508,13 @@ function setGeom(sh, g, dx = 0, dy = 0) {
   }
 }
 function normalizeShape(sh) {
+  if (sh.type === 'callout') {
+    const co = CdrCallouts.normalizeCallout(sh);
+    sh.x = co.kind === 'line' || co.kind === 'arrow' ? co.lead.x1 : co.box.x;
+    sh.y = co.kind === 'line' || co.kind === 'arrow' ? co.lead.y1 : co.box.y;
+    sh.w = Math.max(1, co.box.w); sh.h = Math.max(1, co.box.h);
+    return;
+  }
   if (['rect', 'roundrect', 'diamond', 'triangle', 'image', 'polygon', 'star', 'chart', 'textOnPath', 'table'].includes(sh.type)) {
     if (sh.w < 0) { sh.x += sh.w; sh.w = -sh.w; }
     if (sh.h < 0) { sh.y += sh.h; sh.h = -sh.h; }
@@ -1504,6 +1525,7 @@ function normalizeShape(sh) {
   }
 }
 function validShape(sh) {
+  if (sh.type === 'callout') return !!(sh.callout && CdrCallouts.CALLOUT_KINDS.includes(sh.callout.kind));
   if (sh.type === 'table') return CdrTable.validTable(sh);
   if (sh.type === 'path') return (sh.points || []).length >= 2;
   if (sh.type === 'line' || sh.type === 'arrow' || sh.type === 'darrow') return Math.hypot(sh.x2 - sh.x1, sh.y2 - sh.y1) >= 3;
@@ -1531,6 +1553,7 @@ function pointInPolygon(x, y, poly) {
 }
 function hitShape(sh, x, y) {
   if (!sh || sh.visible === false || sh.locked === true) return false;
+  if (sh.type === 'callout') return CdrCallouts.hitTest(sh, x, y);
   if (sh.type === 'path') {
     const pts = sh.points || [];
     const tol = Math.max(7, (Number(sh.width) || 2) / 2 + 5);
@@ -1570,7 +1593,7 @@ function boxHandles(b) {
 }
 /** V4.2 V1: three transform handles offset from the 8 resize handles (V3.8 D2 unchanged). */
 function v42TransformHandles(sh) {
-  if (!sh || ['line', 'arrow', 'darrow', 'text'].includes(sh.type)) return [];
+  if (!sh || ['line', 'arrow', 'darrow', 'text', 'callout'].includes(sh.type)) return [];
   const b = boxOf(sh);
   return [
     { id: 'rotate', x: b.x + b.w / 2, y: b.y - ROTATE_OFFSET },
@@ -1589,10 +1612,13 @@ function getHandles(sh) {
     return [{ id: 'p1', x: sh.x1, y: sh.y1 }, { id: 'p2', x: sh.x2, y: sh.y2 }];
   }
   if (sh.type === 'text') return [];
+  if (sh.type === 'callout') {
+    return boxHandles(boxOf(sh)).concat([{ id: 'callout-lead', ...CdrCallouts.geometry(sh).leadHandle }]);
+  }
   return boxHandles(boxOf(sh)).concat(v42TransformHandles(sh));
 }
 function handleCursor(id) {
-  return { nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize', n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize', p1: 'crosshair', p2: 'crosshair', rotate: 'grab', skewH: 'ew-resize', skewV: 'ns-resize' }[id] || 'move';
+  return { nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize', n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize', p1: 'crosshair', p2: 'crosshair', rotate: 'grab', skewH: 'ew-resize', skewV: 'ns-resize', 'callout-lead': 'crosshair' }[id] || 'move';
 }
 /** 45° snap within ±5°; Alt temporarily disables snapping. */
 function snapAngle45(deg, alt = false) {
@@ -1769,6 +1795,12 @@ function drawShape(c, sh, hideText = false, transparent = true, noFilter = false
   // V6.1 D1: table objects share cdr/table.js single-source layout with SVG.
   if (T === 'table') {
     CdrTable.renderCanvas(c, sh, cdrCtx);
+    c.restore();
+    return;
+  }
+  // V6.3 D1: callout objects render from CdrCallouts.geometry() (Canvas/SVG single source).
+  if (T === 'callout') {
+    CdrCallouts.renderCanvas(c, sh, cdrCtx);
     c.restore();
     return;
   }
@@ -2188,7 +2220,7 @@ const TOOL_GLYPHS = {
   ...CdrChrome.TOOL_GLYPHS_CDR,
 };
 const TOOL_SHORTCUT = { v: 'select', p: 'pen', l: 'line', a: 'arrow', b: 'darrow', r: 'rect', u: 'roundrect', o: 'ellipse', d: 'diamond', g: 'triangle', m: 'polygon', s: 'star', t: 'text', n: 'node', i: 'eyedropper', k: 'painter', c: 'crop', z: 'zoom', h: 'pan', f: 'freehand', y: 'polyline', q: 'transparency', e: 'fill' };
-function typeKey(sh) { return sh ? 'draw.obj_' + sh.type : ''; }
+function typeKey(sh) { return sh && sh.type === 'callout' ? 'cdr.callout_type' : (sh ? 'draw.obj_' + sh.type : ''); }
 /** V4.4 F5: single source from TOOL_SHORTCUT + modifier keydown semantics. */
 function drawShortcutGroups() {
   return [
@@ -2401,6 +2433,7 @@ function applyStyle(fn) {
 }
 function buildTools() {
   CdrChrome.buildToolbox(cdrCtx);
+  if (cdrCtx && cdrCtx.ensureCalloutFlyout) cdrCtx.ensureCalloutFlyout();
 }
 function setTool(name) {
   if (editingTableCell) CdrTable.commitCellEdit(true, cdrCtx);
@@ -2585,8 +2618,27 @@ function startTextEdit(sh, isNew = false) {
   editIsNew = isNew;
   editBefore = snapshot();
   const sc = viewScale;
-  const lay = textLayout(sh);
   editor.hidden = false;
+  if (sh.type === 'callout') {
+    // V6.3 D1: inline callout editing reuses the dedicated editor textarea and editBefore snapshot.
+    const g = CdrCallouts.geometry(sh);
+    const pos = g.textPos;
+    const size = Number(pos.size) || 14;
+    const box = pos.box || calloutBounds(sh);
+    editor.value = CdrCallouts.textOf(sh);
+    editor.style.left = (box.x * sc - 3) + 'px';
+    editor.style.top = (box.y * sc - 2) + 'px';
+    editor.style.font = `${pos.bold ? '700 ' : ''}${size * sc}px ${fontStack(pos.font)}`;
+    editor.style.lineHeight = '1.3';
+    editor.style.textAlign = pos.align === 'left' ? 'left' : 'center';
+    editor.style.whiteSpace = 'pre-wrap';
+    editor.style.width = Math.max(140, Math.min(760, box.w * sc)) + 'px';
+    editor.style.height = Math.max(36, box.h * sc) + 'px';
+    redraw();
+    setTimeout(() => { editor.focus(); editor.select(); }, 0);
+    return;
+  }
+  const lay = textLayout(sh);
   editor.value = String(sh.text || '');
   editor.style.left = (sh.x * sc - 3) + 'px';
   editor.style.top = (sh.y * sc - 2) + 'px';
@@ -2604,14 +2656,16 @@ function commitTextEdit(cancel = false) {
   const sh = editingText, before = editBefore, isNew = editIsNew;
   editingText = null; editBefore = null; editIsNew = false;
   editor.hidden = true;
-  const val = cancel ? String(sh.text || '') : editor.value.replace(/\s+$/, '');
+  const oldText = sh.type === 'callout' ? CdrCallouts.textOf(sh) : String(sh.text || '');
+  const val = cancel ? oldText : editor.value.replace(/\s+$/, '');
   if (!cancel) {
     if (!val.trim()) {
       const i = shapes.indexOf(sh); if (i >= 0) shapes.splice(i, 1);
       selection = selection.filter((s) => s !== sh);
       if (!isNew) commitHistory(before);
-    } else if (val !== sh.text) {
-      sh.text = val;
+    } else if (val !== oldText) {
+      if (sh.type === 'callout') CdrCallouts.setTextOf(sh, val);
+      else sh.text = val;
       commitHistory(before);
     }
   }
@@ -2619,6 +2673,14 @@ function commitTextEdit(cancel = false) {
 }
 function autoGrowEditor() {
   if (!editingText) return;
+  if (editingText.type === 'callout') {
+    const sc = viewScale;
+    const pos = CdrCallouts.geometry(editingText).textPos;
+    const size = Number(pos.size) || 14;
+    const lines = editor.value.split('\n');
+    editor.style.height = Math.max(36, (lines.length * size * 1.3 + 18) * sc) + 'px';
+    return;
+  }
   const sc = viewScale;
   const lay = textTypographyOf(editingText);
   const size = Number(editingText.size) || 26;
@@ -2630,7 +2692,8 @@ function autoGrowEditor() {
 editor.addEventListener('input', autoGrowEditor);
 editor.addEventListener('keydown', (e) => {
   e.stopPropagation();
-  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); commitTextEdit(false); canvas.focus(); }
+  const isCallout = !!(editingText && editingText.type === 'callout');
+  if (e.key === 'Enter' && (isCallout || e.ctrlKey || e.metaKey)) { e.preventDefault(); commitTextEdit(false); canvas.focus(); }
   else if (e.key === 'Escape') { e.preventDefault(); commitTextEdit(true); canvas.focus(); }
 });
 editor.addEventListener('blur', () => { if (editingText) commitTextEdit(false); });
@@ -3210,6 +3273,29 @@ function onPointerMove(e) {
 function applyResize(p, e) {
   const sh = action.sh, orig = action.orig, handle = action.handle;
   const shift = !!e.shiftKey;
+  // V6.3 D1: draggable callout leader endpoint (single undo step at pointerUp).
+  if (orig.type === 'callout' && handle === 'callout-lead') {
+    let tx = p.x, ty = p.y;
+    if (snapOn && !e.altKey) { const sp = snapPoint({ x: tx, y: ty }); tx = sp.x; ty = sp.y; }
+    if (!sh.callout || typeof sh.callout !== 'object') sh.callout = CdrCallouts.normalizeCallout(orig);
+    sh.callout.lead.x2 = tx; sh.callout.lead.y2 = ty;
+    sh.callout.tail = { x: tx, y: ty };
+    if (Math.abs(p.x - action.start.x) > 0.5 || Math.abs(p.y - action.start.y) > 0.5) action.moved = true;
+    return;
+  }
+  if (orig.type === 'callout') {
+    const ob = boxOf(orig);
+    let l = ob.x, t = ob.y, r = ob.x + ob.w, b = ob.y + ob.h;
+    const dx = p.x - action.start.x, dy = p.y - action.start.y;
+    const hasN = handle.includes('n'), hasS = handle.includes('s'), hasW = handle.includes('w'), hasE = handle.includes('e');
+    if (hasW) l = Math.min(r - MIN_SIZE, ob.x + dx);
+    if (hasE) r = Math.max(l + MIN_SIZE, ob.x + ob.w + dx);
+    if (hasN) t = Math.min(b - MIN_SIZE, ob.y + dy);
+    if (hasS) b = Math.max(t + MIN_SIZE, ob.y + ob.h + dy);
+    CdrCallouts.scaleToBox(sh, orig, ob, { x: l, y: t, w: r - l, h: b - t });
+    if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) action.moved = true;
+    return;
+  }
   if (orig.type === 'line' || orig.type === 'arrow' || orig.type === 'darrow') {
     let tx = p.x, ty = p.y;
     if (shift) {
@@ -3366,8 +3452,12 @@ canvas.addEventListener('dblclick', (e) => {
   if (penSession) { finishPenPath(false); return; }
   if (removeGuideAt(p)) return;
   if (CdrTable.beginCellEdit(cdrCtx, p)) return;
-  const hit = [...shapes].reverse().find((s) => s.type === 'text' && hitShape(s, p.x, p.y));
-  if (hit) { selection = [hit]; startTextEdit(hit, false); }
+  const hit = [...shapes].reverse().find((s) => (s.type === 'text' || s.type === 'callout') && hitShape(s, p.x, p.y));
+  if (hit) {
+    selection = [hit];
+    if (hit.type === 'callout') CdrCallouts.beginEdit(hit, cdrCtx);
+    else startTextEdit(hit, false);
+  }
 });
 stage.addEventListener('wheel', (e) => {
   if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoomAt(zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1), e.clientX, e.clientY); }
@@ -4102,6 +4192,11 @@ function buildSvg(grid, transparent, arg3 = null, arg4 = null) {
       defs.push(patternSvgDef(sh.pattern, pid, boxOf(sh)));
       fillAttr = `url(#${pid})`;
     }
+    // V6.3 D1: callouts share CdrCallouts.geometry() with Canvas for all four export formats.
+    if (sh.type === 'callout') {
+      const coBody = CdrCallouts.renderSvg(sh, cdrCtx, { fillAttr, st, sw, dash, sattr });
+      out.push((opAttr || tf) ? `<g${opAttr}${tf}>${coBody}</g>` : coBody);
+    }
     // DR3: single-color drop shadow parameters are shared with Canvas via shadowOf().
     let filterAttr = '';
     const shd = shadowOf(sh);
@@ -4620,6 +4715,18 @@ function buildMenu() {
         }
         continue;
       }
+      if (it.sub === 'callout') {
+        const sub = h('div', { class: 'v63-menu-sub' }, h('div', { class: 'v63-menu-sub-title' }, t(it.key)));
+        for (const kind of CdrCallouts.CALLOUT_KINDS) {
+          sub.appendChild(h('button', {
+            class: 'cdr-callout-btn', type: 'button', dataset: { callout: kind },
+            title: t(CdrCallouts.CALLOUT_LABEL_KEYS[kind]),
+            onclick: (e) => { e.stopPropagation(); closeMenu(); CdrCallouts.insertCallout(kind, {}, cdrCtx); },
+          }, CdrCallouts.CALLOUT_GLYPHS[kind], h('span', {}, t(CdrCallouts.CALLOUT_LABEL_KEYS[kind]))));
+        }
+        pop.appendChild(sub);
+        continue;
+      }
       const label = (it.label || t(it.key)) + (it.checked && it.checked() ? ' ✓' : '');
       const hintKey = it.key && keyHints[it.key];
       pop.appendChild(h('button', { class: 'v41-mi', type: 'button', onclick: () => { closeMenu(); it.run(); } },
@@ -4730,7 +4837,7 @@ function buildPalette() {
     const btn = h('button', {
       class: 'v41-swatch', type: 'button', style: { background: hex }, title: hex, dataset: { color: hex },
       onclick: () => applyPaletteColor(hex, 'fill'),
-      oncontextmenu: (e) => { e.preventDefault(); applyPaletteColor(hex, 'stroke'); },
+      oncontextmenu: (e) => { e.preventDefault(); e.stopPropagation(); applyPaletteColor(hex, 'stroke'); },
     });
     host.appendChild(btn);
   }
@@ -4740,7 +4847,7 @@ function buildPalette() {
       class: 'v41-swatch v54-custom-swatch', type: 'button', style: { background: hex },
       title: `${hex}（自定义色板；右键设为描边）`, dataset: { color: hex },
       onclick: () => applyPaletteColor(hex, 'fill'),
-      oncontextmenu: (e) => { e.preventDefault(); applyPaletteColor(hex, 'stroke'); },
+      oncontextmenu: (e) => { e.preventDefault(); e.stopPropagation(); applyPaletteColor(hex, 'stroke'); },
     });
     const del = h('button', {
       class: 'v54-swatch-del', type: 'button', title: `移除自定义颜色 ${hex}`, dataset: { removeColor: hex },
@@ -5986,6 +6093,12 @@ cdrCtx = {
   get colorStylesRef() { return colorStyles; },
   set colorStylesRef(v) { colorStyles = CdrStyles.normalizeColorStyles(v); },
   resolveColor: (sh, target) => CdrStyles.resolveColor(sh, target, cdrCtx),
+  svgEscape, startTextEdit, commitTextEdit, closeMenu,
+  get editingTextRef() { return editingText; },
+  get paletteColors() { return PALETTE_COLORS.slice(); },
+  normalizePattern, patternTileSpec, patternTileFor, patternCanvasFill, patternSvgDef,
+  openFillDialog: (tab = 'uniform') => CdrFillDialog.open(tab, cdrCtx),
+  closeFillDialog: () => CdrFillDialog.close(cdrCtx),
   get activePageIndex() { return activePage; },
   loadPage, makePage,
   tableStylePresets: CdrTableStyles.TABLE_PRESETS,
@@ -5997,6 +6110,8 @@ cdrCtx = {
 };
 
 CdrChrome.mount(cdrCtx);
+CdrCallouts.mount(cdrCtx);
+CdrFillDialog.mount(cdrCtx);
 CdrStyles.mount(cdrCtx);
 CdrEffects.mount(cdrCtx);
 CdrTableStyles.mount(cdrCtx);
@@ -6282,4 +6397,28 @@ window.__draw = {
     commitHistory(before);
     return res;
   },
+  // V6.3 B-line debug hooks (purely additive; all V5.4/V6.0/V6.1/V6.2 keys preserved)
+  calloutKinds: CdrCallouts.CALLOUT_KINDS.slice(),
+  insertCallout: (kind, opts = {}) => CdrCallouts.insertCallout(kind, opts, cdrCtx),
+  calloutGeometry: (sh) => (sh ? CdrCallouts.geometry(sh) : null),
+  get calloutShapes() {
+    return shapes.filter((s) => s && s.type === 'callout').map((s) => JSON.parse(JSON.stringify(s)));
+  },
+  get editingCallout() {
+    return editingText && editingText.type === 'callout'
+      ? { id: editingText.id, kind: editingText.callout && editingText.callout.kind,
+        text: CdrCallouts.textOf(editingText) }
+      : null;
+  },
+  openFillDialog: (tab = 'uniform') => CdrFillDialog.open(tab, cdrCtx),
+  closeFillDialog: () => CdrFillDialog.close(cdrCtx),
+  applyFill: (spec) => CdrFillDialog.applyFill(spec, cdrCtx),
+  get fillDialog() { return CdrFillDialog.dialogState(); },
+  resolveObjectStyle: (id) => CdrStyles.resolveObjectStyle(id, cdrCtx),
+  reparentObjectStyle: (id, parent) => CdrStyles.reparentObjectStyle(id, parent, cdrCtx),
+  setObjectStyleField: (id, patch) => CdrStyles.setObjectStyleField(id, patch, cdrCtx),
+  styleFolders: () => CdrStyles.styleFolders(cdrCtx),
+  diffStyle: (derived, base) => CdrStyles.diffStyle(derived, base),
+  checkInheritance: (id, parent) => CdrStyles.checkInheritance(cdrCtx.objectStylesRef || [], id, parent),
+  propagateStyleTree: (rootId) => CdrStyles.propagateStyleTree(cdrCtx, rootId),
 };

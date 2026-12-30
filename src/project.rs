@@ -141,6 +141,36 @@ fn sampling_json(inner: &AppInner) -> Value {
     v
 }
 
+/// V6.3 E3: serialize sparklines omitting default `axis_label="none"` / `theme=""`,
+/// so `.stproj` roundtrip never writes empty additive keys (V1.4 compat).
+fn sparklines_for_save(sparks: &[crate::model::SheetSpark]) -> Value {
+    let arr: Vec<Value> = sparks.iter().map(|sp| {
+        let mut v = serde_json::to_value(sp).unwrap_or(Value::Null);
+        if let Some(obj) = v.as_object_mut() {
+            if sp.axis_label.is_empty() || sp.axis_label == "none" { obj.remove("axis_label"); }
+            if sp.theme.is_empty() { obj.remove("theme"); }
+        }
+        v
+    }).collect();
+    json!(arr)
+}
+
+/// V6.3 E2: lenient slicer parse; invalid / out-of-range / duplicate-column cards are dropped.
+fn parse_slicers(v: Option<&Value>, n_cols: usize) -> Vec<crate::model::SlicerSpec> {
+    let Some(v) = v else { return Vec::new(); };
+    let Ok(list) = serde_json::from_value::<Vec<crate::model::SlicerSpec>>(v.clone()) else {
+        return Vec::new();
+    };
+    let mut out: Vec<crate::model::SlicerSpec> = Vec::new();
+    for mut sp in list {
+        if sp.id.is_empty() || sp.col == 0 || sp.col > n_cols { continue; }
+        if out.len() >= 8 || out.iter().any(|x| x.col == sp.col || x.id == sp.id) { continue; }
+        if sp.title.trim().is_empty() { sp.title = format!("列{}", sp.col); }
+        out.push(sp);
+    }
+    out
+}
+
 /// Build the V1.4-compatible project document (version 2) from the current state.
 pub fn build_doc(inner: &AppInner) -> Value {
     let ds = inner.active_dataset();
@@ -269,7 +299,9 @@ pub fn build_doc(inner: &AppInner) -> Value {
                 if s.protect_allow != crate::model::PROTECT_ALLOW_DEFAULT {
                     sv["protect_allow"] = json!(s.protect_allow);
                 }
-                if !s.sparklines.is_empty() { sv["sparklines"] = json!(s.sparklines); }
+                if !s.sparklines.is_empty() { sv["sparklines"] = sparklines_for_save(&s.sparklines); }
+                // V6.3 E2: slicer cards (only when non-empty; V1.4 projects never get this key).
+                if !s.slicers.is_empty() { sv["slicers"] = json!(s.slicers); }
                 // V6.1 E1/E2: per-sheet hidden dims and table styles (only when non-empty).
                 if !s.hidden.rows.is_empty() || !s.hidden.cols.is_empty() {
                     sv["hidden"] = json!(s.hidden);
@@ -294,7 +326,8 @@ pub fn build_doc(inner: &AppInner) -> Value {
             let has_v60 = sm.protected || !sm.sparklines.is_empty();
             let has_v61 = !sm.hidden.rows.is_empty() || !sm.hidden.cols.is_empty() || !sm.table_formats.is_empty();
             let has_v62_prot = !sm.protect_hash.is_empty() || sm.protect_allow != crate::model::PROTECT_ALLOW_DEFAULT;
-            if has_ann || has_pivot || has_charts || has_v60 || has_v61 || has_v62_prot {
+            let has_v63_slicer = !sm.slicers.is_empty();
+            if has_ann || has_pivot || has_charts || has_v60 || has_v61 || has_v62_prot || has_v63_slicer {
                 if let Some(obj) = doc.as_object_mut() {
                     if has_ann {
                         obj.insert("comments".to_string(), comments_json(&sm.comments));
@@ -317,7 +350,9 @@ pub fn build_doc(inner: &AppInner) -> Value {
                     if has_v62_prot && sm.protect_allow != crate::model::PROTECT_ALLOW_DEFAULT {
                         obj.insert("protect_allow".to_string(), json!(sm.protect_allow));
                     }
-                    if !sm.sparklines.is_empty() { obj.insert("sparklines".to_string(), json!(sm.sparklines)); }
+                    if !sm.sparklines.is_empty() { obj.insert("sparklines".to_string(), sparklines_for_save(&sm.sparklines)); }
+                    // V6.3 E2: single-sheet top-level slicers (only when non-empty).
+                    if has_v63_slicer { obj.insert("slicers".to_string(), json!(sm.slicers)); }
                     // V6.1 E1/E2: single-sheet hidden dims / table formats (additive).
                     if !sm.hidden.rows.is_empty() || !sm.hidden.cols.is_empty() {
                         obj.insert("hidden".to_string(), json!(sm.hidden));
@@ -484,6 +519,8 @@ fn sheet_from_doc(v: &Value) -> Option<sheet::SheetModel> {
     if let Some(sp) = v.get("sparklines") {
         if let Ok(x) = serde_json::from_value::<Vec<crate::model::SheetSpark>>(sp.clone()) { sm.sparklines = x; }
     }
+    // V6.3 E2: lenient slicers read (V1.4 projects have no `slicers` key).
+    sm.slicers = parse_slicers(v.get("slicers"), sm.n_cols());
     // V6.1 E1/E2: hidden dimensions and table-style bands (lenient, clamped to sheet bounds).
     if let Some(h) = v.get("hidden") {
         let h = parse_hidden(h);
@@ -803,6 +840,7 @@ pub fn open_from_doc(inner: &mut AppInner, doc: &Value, project_path: &str, data
     inner.pending_protect_hash.clear();
     inner.pending_protect_allow = crate::model::PROTECT_ALLOW_DEFAULT;
     inner.pending_sparklines.clear();
+    inner.pending_slicers.clear();
     inner.pending_hidden = HiddenDims::default();
     inner.pending_table_formats.clear();
     inner.pending_raw_hidden = HiddenDims::default();
@@ -836,6 +874,8 @@ pub fn open_from_doc(inner: &mut AppInner, doc: &Value, project_path: &str, data
         if let Some(sp) = doc.get("sparklines") {
             inner.pending_sparklines = serde_json::from_value::<Vec<crate::model::SheetSpark>>(sp.clone()).unwrap_or_default();
         }
+        // V6.3 E2: single-sheet slicers staged for `editor_open` (and applied to an existing edit).
+        inner.pending_slicers = parse_slicers(doc.get("slicers"), usize::MAX);
         // V6.1 E1/E2: result-drawer and raw-drawer hidden dims / table styles.
         if let Some(h) = doc.get("hidden") { inner.pending_hidden = parse_hidden(h); }
         if let Some(tf) = doc.get("table_formats") { inner.pending_table_formats = parse_table_formats(tf); }
@@ -858,6 +898,9 @@ pub fn open_from_doc(inner: &mut AppInner, doc: &Value, project_path: &str, data
             if !phash.is_empty() { sm.protect_hash = phash; }
             if pallow != crate::model::PROTECT_ALLOW_DEFAULT { sm.protect_allow = pallow; }
             if !psp.is_empty() { sm.sparklines = psp; }
+            if !inner.pending_slicers.is_empty() {
+                sm.slicers = parse_slicers(Some(&json!(inner.pending_slicers)), sm.n_cols());
+            }
             if !ph.rows.is_empty() || !ph.cols.is_empty() {
                 if let Ok(x) = sm.normalize_hidden(&ph.rows, &ph.cols) { sm.hidden = x; }
             }

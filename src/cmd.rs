@@ -34,6 +34,51 @@ fn ensure_editable(g: &crate::state::AppInner, op: u32) -> AppResult<()> {
     Err(AppError::validation("工作表受保护"))
 }
 
+/// V6.3 E1: label the newest undo record with a localized i18n key and a `WPS_ICONS` key.
+fn tag_history(g: &mut crate::state::AppInner, label: &str, icon: &str) {
+    if let Some(sm) = g.edit.as_mut() {
+        if let Some(h) = sm.undo.last_mut() {
+            h.label = label.into();
+            h.icon = icon.into();
+        }
+    }
+}
+
+/// Central command-name → `(label_key, icon_key)` mapping for undo history descriptions.
+fn tag_history_cmd(g: &mut crate::state::AppInner, cmd: &str) {
+    let (label, icon) = match cmd {
+        "editor_set" => ("xl.hist_set", "clipboard"),
+        "editor_set_range" => ("xl.hist_set", "paste"),
+        "editor_clear_range" => ("xl.hist_clear", "clear"),
+        "editor_style" => ("xl.hist_style", "bold"),
+        "editor_border" => ("xl.hist_border", "border"),
+        "editor_merge" => ("xl.hist_format", "merge"),
+        "editor_fill" => ("xl.hist_fill", "fill_down"),
+        "editor_format_painter" => ("xl.hist_style", "painter"),
+        "editor_insert_rows" | "editor_insert_cols" => ("xl.hist_insert", "insert_row"),
+        "editor_delete_rows" | "editor_delete_cols" => ("xl.hist_delete", "delete_row"),
+        "editor_sort" | "editor_sort_multi" => ("xl.hist_sort", "sort_asc"),
+        "editor_remove_duplicates" => ("xl.hist_delete", "dedup"),
+        "editor_col_width" | "editor_row_height" | "editor_autofit_col" | "editor_autofit_row"
+        | "editor_dimensions_reset" | "editor_freeze" => ("xl.hist_format", "format_cells"),
+        "editor_hidden_set" => ("xl.hist_format", "hide_rows"),
+        "editor_table_style_set" => ("xl.hist_style", "table_style"),
+        "editor_validation_add" | "editor_validation_clear" => ("xl.hist_format", "validation"),
+        "editor_cf_add" | "editor_cf_add_adv" | "editor_cf_clear" | "editor_cf_remove" | "editor_cf_move" => ("xl.hist_style", "conditional"),
+        "editor_sheet_protect" => ("xl.hist_protect", "validation"),
+        "editor_spark_add" | "editor_spark_remove" => ("xl.hist_spark", "spark"),
+        "editor_slicer_add" | "editor_slicer_remove" | "editor_slicer_select" => ("xl.hist_slicer", "filter"),
+        _ => ("xl.hist_generic", "settings"),
+    };
+    tag_history(g, label, icon);
+}
+
+/// Apply a history tag to the just-produced patch and return it.
+fn tag_ok(g: &mut crate::state::AppInner, cmd: &str, pt: EditorPatch) -> AppResult<EditorPatch> {
+    tag_history_cmd(g, cmd);
+    Ok(pt)
+}
+
 fn default_dir(state: &AppState) -> String {
     let g = state.inner.lock().ok();
     let last = g.as_ref().map(|i| i.settings.last_export_dir.clone()).unwrap_or_default();
@@ -1187,7 +1232,7 @@ pub fn editor_set(state: State<'_, AppState>, row: u32, col: u32, text: String) 
     if row == 0 || col == 0 {
         return Err(AppError::validation("行列从 1 开始"));
     }
-    Ok(sm.set((row - 1) as usize, (col - 1) as usize, &text))
+    { let pt = sm.set((row - 1) as usize, (col - 1) as usize, &text); tag_ok(&mut g, "editor_set", pt) }
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -1239,7 +1284,7 @@ pub fn editor_set_range(
         (Some(sr), Some(sc)) => Some(((sr - 1) as usize, (sc - 1) as usize)),
         _ => None,
     };
-    Ok(sm.set_range_shift(rc1(row), rc1(col), &block, src, as_text.unwrap_or(false)))
+    { let pt = sm.set_range_shift(rc1(row), rc1(col), &block, src, as_text.unwrap_or(false)); tag_ok(&mut g, "editor_set_range", pt) }
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -1439,7 +1484,7 @@ pub fn editor_border(
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
     ensure_editable(&g, PROTECT_ALLOW_FORMAT_CELLS)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
-    Ok(sm.style_border(rc1(r0), rc1(c0), rc1(r1), rc1(c1), &edges, &color, &style, border_width_arg(width)))
+    { let pt = sm.style_border(rc1(r0), rc1(c0), rc1(r1), rc1(c1), &edges, &color, &style, border_width_arg(width)); tag_ok(&mut g, "editor_border", pt) }
 }
 
 /// V6.1 E1: persist hidden rows / columns (1-based) for the active result sheet.
@@ -1527,7 +1572,7 @@ pub fn editor_clear_range(state: State<'_, AppState>, r0: u32, c0: u32, r1: u32,
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
     ensure_editable(&g, 0)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
-    Ok(sm.clear_range(rc1(r0), rc1(c0), rc1(r1), rc1(c1)))
+    { let pt = sm.clear_range(rc1(r0), rc1(c0), rc1(r1), rc1(c1)); tag_ok(&mut g, "editor_clear_range", pt) }
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -1539,7 +1584,7 @@ pub fn editor_fill(state: State<'_, AppState>, src: Vec<u32>, dst: Vec<u32>, mod
         return Err(AppError::validation("区域需为 4 个坐标"));
     }
     let m = mode.unwrap_or_else(|| "auto".into());
-    Ok(sm.fill(rc1(src[0]), rc1(src[1]), rc1(src[2]), rc1(src[3]), rc1(dst[0]), rc1(dst[1]), rc1(dst[2]), rc1(dst[3]), &m))
+    { let pt = sm.fill(rc1(src[0]), rc1(src[1]), rc1(src[2]), rc1(src[3]), rc1(dst[0]), rc1(dst[1]), rc1(dst[2]), rc1(dst[3]), &m); tag_ok(&mut g, "editor_fill", pt) }
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -1547,7 +1592,7 @@ pub fn editor_style(state: State<'_, AppState>, r0: u32, c0: u32, r1: u32, c1: u
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
     ensure_editable(&g, PROTECT_ALLOW_FORMAT_CELLS)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
-    Ok(sm.style_range(rc1(r0), rc1(c0), rc1(r1), rc1(c1), &patch))
+    { let pt = sm.style_range(rc1(r0), rc1(c0), rc1(r1), rc1(c1), &patch); tag_ok(&mut g, "editor_style", pt) }
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -1555,7 +1600,7 @@ pub fn editor_merge(state: State<'_, AppState>, r0: u32, c0: u32, r1: u32, c1: u
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
     ensure_editable(&g, 0)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
-    Ok(sm.merge_range(rc1(r0), rc1(c0), rc1(r1), rc1(c1), unmerge))
+    { let pt = sm.merge_range(rc1(r0), rc1(c0), rc1(r1), rc1(c1), unmerge); tag_ok(&mut g, "editor_merge", pt) }
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -1563,7 +1608,7 @@ pub fn editor_insert_rows(state: State<'_, AppState>, at: u32, count: u32) -> Ap
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
     ensure_editable(&g, PROTECT_ALLOW_INSERT)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
-    Ok(sm.insert_rows(rc1(at), count.max(1) as usize))
+    { let pt = sm.insert_rows(rc1(at), count.max(1) as usize); tag_ok(&mut g, "editor_insert_rows", pt) }
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -1571,7 +1616,7 @@ pub fn editor_delete_rows(state: State<'_, AppState>, at: u32, count: u32) -> Ap
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
     ensure_editable(&g, PROTECT_ALLOW_DELETE)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
-    Ok(sm.delete_rows(rc1(at), count.max(1) as usize))
+    { let pt = sm.delete_rows(rc1(at), count.max(1) as usize); tag_ok(&mut g, "editor_delete_rows", pt) }
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -1579,7 +1624,7 @@ pub fn editor_insert_cols(state: State<'_, AppState>, at: u32, count: u32) -> Ap
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
     ensure_editable(&g, PROTECT_ALLOW_INSERT)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
-    Ok(sm.insert_cols(rc1(at), count.max(1) as usize))
+    { let pt = sm.insert_cols(rc1(at), count.max(1) as usize); tag_ok(&mut g, "editor_insert_cols", pt) }
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -1587,7 +1632,7 @@ pub fn editor_delete_cols(state: State<'_, AppState>, at: u32, count: u32) -> Ap
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
     ensure_editable(&g, PROTECT_ALLOW_DELETE)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
-    Ok(sm.delete_cols(rc1(at), count.max(1) as usize))
+    { let pt = sm.delete_cols(rc1(at), count.max(1) as usize); tag_ok(&mut g, "editor_delete_cols", pt) }
 }
 
 /// V5.2 M5: set or remove a cell comment (empty `text` removes).
@@ -1763,7 +1808,7 @@ pub fn editor_sort(state: State<'_, AppState>, r0: u32, c0: u32, r1: u32, c1: u3
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
     ensure_editable(&g, PROTECT_ALLOW_SORT)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
-    Ok(sm.sort_range(rc1(r0), rc1(c0), rc1(r1), rc1(c1), rc1(col), asc))
+    { let pt = sm.sort_range(rc1(r0), rc1(c0), rc1(r1), rc1(c1), rc1(col), asc); tag_ok(&mut g, "editor_sort", pt) }
 }
 
 /// V5.2 M6: stable multi-key sort with optional header row preservation.
@@ -1784,7 +1829,7 @@ pub fn editor_sort_multi(
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
     ensure_editable(&g, PROTECT_ALLOW_SORT)?;
     let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
-    Ok(sm.sort_multi(rc1(r0), rc1(c0), rc1(r1), rc1(c1), &keys, has_header))
+    { let pt = sm.sort_multi(rc1(r0), rc1(c0), rc1(r1), rc1(c1), &keys, has_header); tag_ok(&mut g, "editor_sort_multi", pt) }
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -2534,11 +2579,13 @@ pub fn editor_sheet_protect(
     let patch = g.edit.as_mut().map(|sm| sm.set_protected(on, hash, allow_bits))
         .ok_or_else(|| AppError::validation("工作表不存在"))?;
     sync_active_sheet(&mut g);
+    tag_history_cmd(&mut g, "editor_sheet_protect");
     Ok(patch)
 }
 
-/// V6.0 E7 / V6.2 E3: add an inline sparkline at 1-based `(r, c)` for a single
-/// row/column range. Trailing `opts` expands kinds with `show_axes` / `high_low`.
+/// V6.0 E7 / V6.2 E3 / V6.3 E3: add an inline sparkline at 1-based `(r, c)` for a single
+/// row/column range. Trailing `opts` expands kinds with `show_axes` / `high_low` /
+/// `axis_label` / `theme` while keeping the V6.2 8-argument signature unchanged (D-63-09).
 #[tauri::command(rename_all = "snake_case")]
 pub fn editor_spark_add(
     state: State<'_, AppState>,
@@ -2552,8 +2599,11 @@ pub fn editor_spark_add(
 ) -> AppResult<EditorPatch> {
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
     ensure_editable(&g, PROTECT_ALLOW_FORMAT_CELLS)?;
-    let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
-    sm.spark_add(r as usize, c as usize, &range, &kind, &color, markers.unwrap_or(false), opts)
+    let pt = {
+        let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
+        sm.spark_add(r as usize, c as usize, &range, &kind, &color, markers.unwrap_or(false), opts)?
+    };
+    tag_ok(&mut g, "editor_spark_add", pt)
 }
 
 /// V6.0 E7: remove one inline sparkline by id.
@@ -2561,8 +2611,86 @@ pub fn editor_spark_add(
 pub fn editor_spark_remove(state: State<'_, AppState>, id: u32) -> AppResult<EditorPatch> {
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
     ensure_editable(&g, PROTECT_ALLOW_FORMAT_CELLS)?;
-    let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
-    sm.spark_remove(id)
+    let pt = {
+        let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
+        sm.spark_remove(id)?
+    };
+    tag_ok(&mut g, "editor_spark_remove", pt)
+}
+
+/* ---------------------------------------------------------------------------
+ * V6.3 E1 / E2 — undo history and slicer cards
+ * --------------------------------------------------------------------------- */
+
+/// V6.3 E1: read-only session undo history query (never blocked by sheet protection).
+#[tauri::command(rename_all = "snake_case")]
+pub fn editor_undo_history(state: State<'_, AppState>) -> AppResult<Vec<HistoryEntry>> {
+    let g = state.inner.lock().map_err(|_| lock_err())?;
+    Ok(g.edit.as_ref().map(|sm| sm.undo.iter().enumerate().map(|(i, h)| HistoryEntry {
+        idx: (i + 1) as u32,
+        label: if h.label.is_empty() { "xl.hist_generic".into() } else { h.label.clone() },
+        icon: if h.icon.is_empty() { "settings".into() } else { h.icon.clone() },
+    }).collect()).unwrap_or_default())
+}
+
+/// V6.3 E1: jump to a 1-based undo stack position; never pushes a new `Hist`.
+#[tauri::command(rename_all = "snake_case")]
+pub fn editor_jump_history(state: State<'_, AppState>, idx: u32) -> AppResult<EditorPatch> {
+    let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g, PROTECT_ALLOW_PROTECT_UNDO)?;
+    let pt = {
+        let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
+        sm.jump_history(idx)?
+    };
+    sync_active_sheet(&mut g);
+    Ok(pt)
+}
+
+/// V6.3 E2: create one slicer card on a 1-based column (first backend use of AUTOFILTER).
+#[tauri::command(rename_all = "snake_case")]
+pub fn editor_slicer_add(
+    state: State<'_, AppState>,
+    col: u32,
+    title: Option<String>,
+) -> AppResult<EditorPatch> {
+    let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g, PROTECT_ALLOW_AUTOFILTER)?;
+    let pt = {
+        let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
+        sm.slicer_add(col as usize, title)?
+    };
+    sync_active_sheet(&mut g);
+    tag_ok(&mut g, "editor_slicer_add", pt)
+}
+
+/// V6.3 E2: remove one slicer card by id.
+#[tauri::command(rename_all = "snake_case")]
+pub fn editor_slicer_remove(state: State<'_, AppState>, id: String) -> AppResult<EditorPatch> {
+    let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g, PROTECT_ALLOW_AUTOFILTER)?;
+    let pt = {
+        let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
+        sm.slicer_remove(&id)?
+    };
+    sync_active_sheet(&mut g);
+    tag_ok(&mut g, "editor_slicer_remove", pt)
+}
+
+/// V6.3 E2: update selected values of one slicer card (empty = all values).
+#[tauri::command(rename_all = "snake_case")]
+pub fn editor_slicer_select(
+    state: State<'_, AppState>,
+    id: String,
+    selected: Vec<String>,
+) -> AppResult<EditorPatch> {
+    let mut g = state.inner.lock().map_err(|_| lock_err())?;
+    ensure_editable(&g, PROTECT_ALLOW_AUTOFILTER)?;
+    let pt = {
+        let sm = g.edit.as_mut().ok_or_else(|| AppError::state("编辑副本未打开"))?;
+        sm.slicer_select(&id, selected)?
+    };
+    sync_active_sheet(&mut g);
+    tag_ok(&mut g, "editor_slicer_select", pt)
 }
 
 #[cfg(test)]

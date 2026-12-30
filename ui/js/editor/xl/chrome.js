@@ -8,7 +8,8 @@ import { call } from '../../api.js';
 import { wpsIcon } from './wps_icons.js';
 
 const QAT_ICONS = {
-  'qat-save': 'save', 'qat-export': 'print_save', undo: 'undo', redo: 'redo', 'qat-custom': 'chevron_down',
+  'qat-save': 'save', 'qat-export': 'print_save', undo: 'undo', redo: 'redo',
+  'undo_history': 'chevron_down', 'qat-custom': 'chevron_down',
 };
 const BS_ICONS = {
   info: 'file', new: 'home', open: 'file', save: 'save',

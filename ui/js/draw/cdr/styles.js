@@ -1,4 +1,4 @@
-// V6.2 D1: CorelDRAW object style library & document-level named color styles.
+// V6.2 D1 + V6.3 D3: CorelDRAW object style library, named color styles and style inheritance.
 // Pure module: document state lives in draw.js; all reads/writes go through cdrCtx.
 
 /** Built-in object styles (fill / outline / opacity / text combinations). */
@@ -31,10 +31,64 @@ export const DEFAULT_COLOR_STYLES = [
 
 const COLOR_STYLE_RE = /^colorStyle:(.+)$/;
 const HEX_RE = /^#[0-9a-f]{6}$/i;
+const STYLE_FIELDS = ['fill', 'fillOn', 'stroke', 'strokeWidth', 'dash', 'opacity', 'text'];
+const TEXT_FIELDS = ['font', 'size', 'bold', 'color'];
+const MAX_STYLE_DEPTH = 8;
+const BASE_STYLE = {
+  fill: '#bfdbfe', fillOn: true, stroke: '#0f172a', strokeWidth: 2, dash: 'solid', opacity: 1,
+  text: { font: 'msyh', size: 14, bold: false, color: '#0f172a' },
+};
 
 function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 function hex(v, fallback = '#0f172a') { const s = String(v === undefined || v === null ? '' : v).trim(); return HEX_RE.test(s) ? s : fallback; }
 function plain(v) { return JSON.parse(JSON.stringify(v)); }
+function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
+
+function normTextField(tx) {
+  const t = tx && typeof tx === 'object' ? tx : {};
+  return {
+    font: String(t.font || 'msyh'),
+    size: clamp(Number(t.size) || 14, 7, 96),
+    bold: !!t.bold,
+    color: hex(t.color, '#0f172a'),
+  };
+}
+/** Full normalized style fields (V6.2 standalone styles keep the exact same shape). */
+function normStyleFields(r) {
+  return {
+    fill: r.fill === 'none' ? 'none' : hex(r.fill, '#bfdbfe'),
+    fillOn: r.fillOn === undefined ? r.fill !== 'none' : !!r.fillOn,
+    stroke: r.stroke === 'none' ? 'none' : hex(r.stroke, '#0f172a'),
+    strokeWidth: clamp(Number(r.strokeWidth) || 2, 0.5, 32),
+    dash: ['solid', 'dashed', 'dotted'].includes(r.dash) ? r.dash : 'solid',
+    opacity: clamp(Number(r.opacity === undefined ? 1 : r.opacity) || 0.05, 0.05, 1),
+    text: normTextField(r.text),
+  };
+}
+/** Derived styles store ONLY explicitly provided whitelist fields (overrides). */
+function normStyleOverrides(r) {
+  const out = {};
+  if (r.fill !== undefined) out.fill = r.fill === 'none' ? 'none' : hex(r.fill, '#bfdbfe');
+  if (r.fillOn !== undefined) out.fillOn = !!r.fillOn;
+  if (r.stroke !== undefined) out.stroke = r.stroke === 'none' ? 'none' : hex(r.stroke, '#0f172a');
+  if (r.strokeWidth !== undefined) out.strokeWidth = clamp(Number(r.strokeWidth) || 2, 0.5, 32);
+  if (r.dash !== undefined) out.dash = ['solid', 'dashed', 'dotted'].includes(r.dash) ? r.dash : 'solid';
+  if (r.opacity !== undefined) out.opacity = clamp(Number(r.opacity) || 1, 0.05, 1);
+  if (r.text && typeof r.text === 'object') {
+    const tx = {};
+    for (const k of TEXT_FIELDS) if (r.text[k] !== undefined) tx[k] = normTextField(r.text)[k];
+    if (Object.keys(tx).length) out.text = tx;
+  }
+  return out;
+}
+function pickFields(st) {
+  const out = {};
+  for (const k of STYLE_FIELDS) if (st && st[k] !== undefined) out[k] = plain(st[k]);
+  return out;
+}
+function mergeStyles(base, overrides) {
+  return { ...base, ...overrides, text: { ...(base.text || {}), ...(overrides.text || {}) } };
+}
 
 /** Normalize persisted `objectStyles` array; tolerates missing keys in older files. */
 export function normalizeObjectStyles(raw) {
@@ -46,23 +100,15 @@ export function normalizeObjectStyles(raw) {
     let id = String(r.id || '').slice(0, 64) || `os_${out.length + 1}`;
     while (ids.has(id)) id = `${id}_${out.length + 1}`;
     ids.add(id);
-    const tx = r.text && typeof r.text === 'object' ? r.text : {};
-    out.push({
+    const parent = typeof r.parent === 'string' && r.parent.trim() ? r.parent.trim().slice(0, 64) : null;
+    const style = {
       id,
       name: String(r.name || id).slice(0, 80),
-      fill: r.fill === 'none' ? 'none' : hex(r.fill, '#bfdbfe'),
-      fillOn: r.fillOn === undefined ? r.fill !== 'none' : !!r.fillOn,
-      stroke: r.stroke === 'none' ? 'none' : hex(r.stroke, '#0f172a'),
-      strokeWidth: clamp(Number(r.strokeWidth) || 2, 0.5, 32),
-      dash: ['solid', 'dashed', 'dotted'].includes(r.dash) ? r.dash : 'solid',
-      opacity: clamp(Number(r.opacity === undefined ? 1 : r.opacity) || 0.05, 0.05, 1),
-      text: {
-        font: String(tx.font || 'msyh'),
-        size: clamp(Number(tx.size) || 14, 7, 96),
-        bold: !!tx.bold,
-        color: hex(tx.color, '#0f172a'),
-      },
-    });
+      folder: !!r.folder,
+      parent,
+      ...(parent ? normStyleOverrides(r) : normStyleFields(r)),
+    };
+    out.push(style);
   }
   return out.length ? out : plain(PRESET_OBJECT_STYLES);
 }
@@ -132,54 +178,177 @@ function objectStyleFromSelection(ctx) {
   };
 }
 
+/** Keep only whitelist fields that differ from `base` (used for derived overrides). */
+export function diffStyle(derived, base = {}) {
+  const out = {};
+  for (const k of STYLE_FIELDS) {
+    if (!derived || derived[k] === undefined) continue;
+    if (k === 'text') {
+      if (!derived.text || typeof derived.text !== 'object') continue;
+      const tx = {};
+      for (const tk of TEXT_FIELDS) {
+        if (derived.text[tk] !== undefined && !same(derived.text[tk], base.text && base.text[tk])) tx[tk] = derived.text[tk];
+      }
+      if (Object.keys(tx).length) out.text = tx;
+    } else if (!same(derived[k], base[k])) {
+      out[k] = derived[k];
+    }
+  }
+  return out;
+}
+
+/**
+ * Recursively resolve a style along its `parent` chain; child overrides parent.
+ * Cycle or depth > 8 flashes a localized warning and returns null without state changes.
+ */
+export function resolveObjectStyle(id, ctx = null) {
+  const list = (ctx && ctx.objectStylesRef) || [];
+  const seen = new Set();
+  let merged = {};
+  let cur = id;
+  let depth = 0;
+  while (cur && depth < MAX_STYLE_DEPTH) {
+    if (seen.has(cur)) {
+      if (ctx && ctx.flash) ctx.flash(ctx.t('cdr.objstyle_cycle'), true);
+      return null;
+    }
+    seen.add(cur);
+    const st = list.find((s) => s && s.id === cur);
+    if (!st) break;
+    merged = mergeStyles(pickFields(st), merged);
+    cur = st.parent || null;
+    depth++;
+  }
+  if (cur && depth >= MAX_STYLE_DEPTH) {
+    if (ctx && ctx.flash) ctx.flash(ctx.t('cdr.objstyle_depth'), true);
+    return null;
+  }
+  return mergeStyles(plain(BASE_STYLE), merged);
+}
+
+/** Pre-validate a reparent operation against self-reference, descendant cycles and depth > 8. */
+export function checkInheritance(list, id, parent) {
+  if (!parent) return { ok: true, reason: '' };
+  if (parent === id) return { ok: false, reason: 'cycle' };
+  const byId = new Map((list || []).map((s) => [s.id, s]));
+  if (!byId.has(parent)) return { ok: false, reason: 'missing' };
+  const seen = new Set();
+  let cur = parent, depth = 1;
+  while (cur) {
+    if (cur === id || seen.has(cur)) return { ok: false, reason: 'cycle' };
+    seen.add(cur);
+    const st = byId.get(cur);
+    if (!st) break;
+    cur = st.parent || null;
+    depth++;
+    if (depth > MAX_STYLE_DEPTH) return { ok: false, reason: 'depth' };
+  }
+  let c2 = id, d2 = 1;
+  const seen2 = new Set();
+  while (c2 && byId.get(c2) && byId.get(c2).parent) {
+    if (seen2.has(c2)) return { ok: false, reason: 'cycle' };
+    seen2.add(c2);
+    c2 = byId.get(c2).parent;
+    d2++;
+    if (d2 + seen.size > MAX_STYLE_DEPTH) return { ok: false, reason: 'depth' };
+  }
+  return { ok: true, reason: '' };
+}
+
+/** All descendant style IDs of `rootId`, including root (cycle-safe). */
+export function descendantsOf(list, rootId) {
+  const ids = new Set([rootId]);
+  const queue = [rootId];
+  while (queue.length) {
+    const cur = queue.shift();
+    for (const st of (list || [])) {
+      if (st && st.parent === cur && !ids.has(st.id)) {
+        ids.add(st.id);
+        queue.push(st.id);
+        if (ids.size > 64) break;
+      }
+    }
+  }
+  return ids;
+}
+
+/** Apply resolved style attributes to a single shape (V6.2 copy semantics). */
+export function applyResolvedToShape(sh, preset) {
+  sh.objectStyleId = preset.id || sh.objectStyleId;
+  sh.fill = preset.fillOn ? preset.fill : 'none';
+  sh.stroke = preset.stroke || 'none';
+  sh.width = preset.strokeWidth;
+  sh.dash = preset.dash;
+  sh.opacity = preset.opacity;
+  if (sh.type === 'text' && preset.text) {
+    sh.font = preset.text.font;
+    sh.size = preset.text.size;
+    sh.bold = !!preset.text.bold;
+    sh.stroke = preset.text.color || preset.stroke;
+  }
+}
+
+/**
+ * Replay resolved styles onto every shape referencing `rootId` or any of its descendants.
+ * Caller wraps this in a single snapshot → commitHistory pair (U312 one-step undo).
+ */
+export function propagateStyleTree(ctx, rootId) {
+  if (!ctx || !rootId) return 0;
+  const list = ctx.objectStylesRef || [];
+  const ids = descendantsOf(list, rootId);
+  let count = 0;
+  for (const sh of allShapes(ctx)) {
+    if (!sh.objectStyleId || !ids.has(sh.objectStyleId)) continue;
+    const resolved = resolveObjectStyle(sh.objectStyleId, ctx);
+    if (!resolved) continue;
+    applyResolvedToShape(sh, { ...resolved, id: sh.objectStyleId });
+    count++;
+  }
+  return count;
+}
+
 /** Create a new object style from the current selection (one undo step). */
 export function createObjectStyle(ctx, opts = {}) {
   if (!ctx) return null;
-  const before = ctx.snapshot();
   const list = ctx.objectStylesRef || [];
   let n = list.length + 1;
   let id = `os_${n}`;
   while (list.some((s) => s.id === id)) id = `os_${++n}`;
-  const derived = objectStyleFromSelection(ctx);
-  const style = {
-    id,
-    name: String(opts.name || `${ctx.t('cdr.objstyle_new')} ${n}`).slice(0, 80),
-    fill: opts.fill !== undefined ? opts.fill : derived.fill,
-    fillOn: opts.fillOn !== undefined ? !!opts.fillOn : derived.fillOn,
-    stroke: opts.stroke !== undefined ? opts.stroke : derived.stroke,
-    strokeWidth: opts.strokeWidth !== undefined ? clamp(Number(opts.strokeWidth) || 2, 0.5, 32) : derived.strokeWidth,
-    dash: opts.dash || derived.dash,
-    opacity: opts.opacity !== undefined ? clamp(Number(opts.opacity) || 1, 0.05, 1) : derived.opacity,
-    text: Object.assign({}, derived.text, opts.text && typeof opts.text === 'object' ? opts.text : {}),
-  };
-  const normalized = normalizeObjectStyles([...list, style]).find((s) => s.id === id) || style;
-  ctx.objectStylesRef = [...list, normalized];
+  const parent = typeof opts.parent === 'string' && opts.parent ? opts.parent : null;
+  if (parent) {
+    const probe = checkInheritance([...list, { id, parent }], id, parent);
+    if (!probe.ok || !resolveObjectStyle(parent, ctx)) {
+      ctx.flash(ctx.t(probe.reason === 'depth' ? 'cdr.objstyle_depth' : 'cdr.objstyle_cycle'), true);
+      return null;
+    }
+  }
+  const before = ctx.snapshot();
+  // Derived styles record ONLY explicit opts overrides (U311); standalone styles copy the selection (V6.2).
+  const candidate = parent ? {} : objectStyleFromSelection(ctx);
+  for (const k of STYLE_FIELDS) if (opts[k] !== undefined) candidate[k] = opts[k];
+  const base = parent ? resolveObjectStyle(parent, ctx) : {};
+  const fields = parent ? diffStyle(candidate, base) : normStyleFields(candidate);
+  const style = normalizeObjectStyles([...list, {
+    id, name: String(opts.name || `${ctx.t('cdr.objstyle_new')} ${n}`).slice(0, 80),
+    parent, folder: !!opts.folder, ...fields,
+  }]).find((s) => s.id === id);
+  ctx.objectStylesRef = [...list, style];
   ctx.redraw(); ctx.updatePanels(); ctx.commitHistory(before);
-  return normalized;
+  return style;
 }
 
 /** Apply an object style to all editable selected shapes (one undo step). */
 export function applyObjectStyle(id, ctx) {
   if (!ctx) return false;
-  const preset = (ctx.objectStylesRef || []).find((s) => s.id === id);
-  if (!preset) { ctx.flash(ctx.t('cdr.objstyle_missing'), true); return false; }
+  const preset = resolveObjectStyle(id, ctx);
+  if (!preset) {
+    if (!(ctx.objectStylesRef || []).some((s) => s.id === id)) ctx.flash(ctx.t('cdr.objstyle_missing'), true);
+    return false;
+  }
   const items = ctx.editableSelection ? ctx.editableSelection() : [];
   if (!items.length) { ctx.flash(ctx.t('cdr.objstyle_none'), true); return false; }
   const before = ctx.snapshot();
-  for (const sh of items) {
-    sh.objectStyleId = preset.id;
-    sh.fill = preset.fillOn ? preset.fill : 'none';
-    sh.stroke = preset.stroke || 'none';
-    sh.width = preset.strokeWidth;
-    sh.dash = preset.dash;
-    sh.opacity = preset.opacity;
-    if (sh.type === 'text' && preset.text) {
-      sh.font = preset.text.font;
-      sh.size = preset.text.size;
-      sh.bold = !!preset.text.bold;
-      sh.stroke = preset.text.color || preset.stroke;
-    }
-  }
+  for (const sh of items) applyResolvedToShape(sh, { ...preset, id });
   ctx.redraw(); ctx.updatePanels(); ctx.commitHistory(before);
   return true;
 }
@@ -191,22 +360,87 @@ export function updateObjectStyle(id, ctx) {
   const idx = list.findIndex((s) => s.id === id);
   if (idx < 0) { ctx.flash(ctx.t('cdr.objstyle_missing'), true); return false; }
   if (!(ctx.primary && ctx.primary())) { ctx.flash(ctx.t('cdr.objstyle_none'), true); return false; }
+  const old = list[idx];
+  const parent = old.parent || null;
+  const base = parent ? resolveObjectStyle(parent, ctx) : null;
+  if (parent && !base) return false;
   const before = ctx.snapshot();
   const derived = objectStyleFromSelection(ctx);
+  const fields = parent ? diffStyle(derived, base) : normStyleFields(derived);
   const next = list.slice();
-  next[idx] = Object.assign({}, next[idx], derived, { id: next[idx].id, name: next[idx].name });
+  next[idx] = { ...old, ...fields, id: old.id, name: old.name, parent, folder: !!old.folder };
   ctx.objectStylesRef = next;
+  propagateStyleTree(ctx, id);
   ctx.redraw(); ctx.updatePanels(); ctx.commitHistory(before);
   return true;
 }
 
-/** Delete an object style and clear dangling `objectStyleId` references (one undo step). */
+/** Set explicit style fields (e.g. parent fill/stroke) and propagate to descendants in one undo step. */
+export function setObjectStyleField(id, patch, ctx) {
+  if (!ctx || !patch || typeof patch !== 'object') return false;
+  const list = ctx.objectStylesRef || [];
+  const idx = list.findIndex((s) => s.id === id);
+  if (idx < 0) { ctx.flash(ctx.t('cdr.objstyle_missing'), true); return false; }
+  const old = list[idx];
+  const parent = old.parent || null;
+  const base = parent ? resolveObjectStyle(parent, ctx) : null;
+  const current = resolveObjectStyle(id, ctx);
+  if (!current) return false;
+  const merged = normStyleFields({ ...current, ...patch });
+  const before = ctx.snapshot();
+  const fields = parent ? diffStyle(merged, base) : merged;
+  const next = list.slice();
+  next[idx] = { ...old, ...fields, id: old.id, name: old.name, parent, folder: !!old.folder };
+  ctx.objectStylesRef = next;
+  propagateStyleTree(ctx, id);
+  ctx.redraw(); ctx.updatePanels(); ctx.commitHistory(before);
+  return true;
+}
+
+/** Reparent a style after cycle/depth validation; materializes overrides relative to the new parent. */
+export function reparentObjectStyle(id, parent, ctx) {
+  if (!ctx) return false;
+  const list = ctx.objectStylesRef || [];
+  const idx = list.findIndex((s) => s.id === id);
+  if (idx < 0) { ctx.flash(ctx.t('cdr.objstyle_missing'), true); return false; }
+  const nextParent = parent || null;
+  const check = checkInheritance(list, id, nextParent);
+  if (!check.ok) {
+    ctx.flash(ctx.t(check.reason === 'depth' ? 'cdr.objstyle_depth' : 'cdr.objstyle_cycle'), true);
+    return false;
+  }
+  const currentResolved = resolveObjectStyle(id, ctx);
+  if (!currentResolved) return false;
+  const before = ctx.snapshot();
+  const next = list.slice();
+  next[idx] = { ...next[idx], parent: nextParent };
+  ctx.objectStylesRef = next;
+  const base = nextParent ? resolveObjectStyle(nextParent, ctx) : {};
+  const fields = nextParent ? diffStyle(currentResolved, base) : normStyleFields(currentResolved);
+  const adjusted = next.slice();
+  adjusted[idx] = { ...next[idx], ...fields };
+  ctx.objectStylesRef = adjusted;
+  propagateStyleTree(ctx, id);
+  ctx.redraw(); ctx.updatePanels(); ctx.commitHistory(before);
+  return true;
+}
+
+/** Delete an object style; direct children are materialized and demoted to standalone styles. */
 export function deleteObjectStyle(id, ctx) {
   if (!ctx) return false;
   const list = ctx.objectStylesRef || [];
   if (!list.some((s) => s.id === id)) { ctx.flash(ctx.t('cdr.objstyle_missing'), true); return false; }
   const before = ctx.snapshot();
-  ctx.objectStylesRef = list.filter((s) => s.id !== id);
+  const children = list.filter((s) => s.parent === id);
+  let next = list.filter((s) => s.id !== id);
+  if (children.length) {
+    next = next.map((s) => {
+      if (s.parent !== id) return s;
+      const resolved = resolveObjectStyle(s.id, ctx) || BASE_STYLE;
+      return { ...s, ...normStyleFields(resolved), parent: null };
+    });
+  }
+  ctx.objectStylesRef = next;
   for (const sh of allShapes(ctx)) if (sh.objectStyleId === id) delete sh.objectStyleId;
   ctx.redraw(); ctx.updatePanels(); ctx.commitHistory(before);
   return true;
@@ -291,6 +525,32 @@ export function deleteColorStyle(name, ctx) {
   return true;
 }
 
+/** Build the style inheritance tree (roots plus nested children), cycle-safe. */
+export function styleTree(ctx) {
+  const list = (ctx && ctx.objectStylesRef) || [];
+  const byId = new Map(list.map((s) => [s.id, s]));
+  const children = new Map();
+  for (const s of list) {
+    const p = s.parent && byId.has(s.parent) && s.parent !== s.id ? s.parent : '';
+    if (!children.has(p)) children.set(p, []);
+    children.get(p).push(s);
+  }
+  const seen = new Set();
+  const build = (node, depth) => {
+    if (seen.has(node.id)) return null;
+    seen.add(node.id);
+    return {
+      id: node.id, name: node.name, folder: !!node.folder, parent: node.parent || null,
+      depth,
+      children: (children.get(node.id) || []).map((c) => build(c, depth + 1)).filter(Boolean),
+    };
+  };
+  return (children.get('') || []).map((n) => build(n, 0)).filter(Boolean);
+}
+
+/** Read-only folder tree for debug/automation hooks. */
+export function styleFolders(ctx) { return styleTree(ctx); }
+
 /** Render the two style lists inside the style docker (never called from snapshot). */
 export function syncPanels(ctx) {
   if (!ctx || !ctx.qs) return;
@@ -304,22 +564,54 @@ export function syncPanels(ctx) {
   if (osList) {
     const activeId = (sh && sh.objectStyleId) || '';
     clearEl(osList);
+    osList.classList.add('v63-os-tree');
     const list = ctx.objectStylesRef || [];
     if (!list.length) osList.appendChild(h('div', { class: 'v62-style-empty' }, t('cdr.objstyle_empty')));
-    for (const st of list) {
+    const renderNode = (node) => {
+      const st = list.find((x) => x.id === node.id);
+      if (!st) return null;
+      const resolved = resolveObjectStyle(st.id, ctx) || BASE_STYLE;
       const sw = h('span', { class: 'v62-style-chip' });
       sw.style.background = st.fillOn ? st.fill : 'transparent';
       sw.style.borderColor = st.stroke === 'none' ? 'transparent' : st.stroke;
+      const prefix = node.folder ? (node.children.length ? '▾ ' : '▸ ')
+        : (st.parent ? '↳ ' : '');
+      const tag = st.parent ? h('span', { class: 'v63-os-tag' }, t('cdr.objstyle_derived'))
+        : st.folder ? h('span', { class: 'v63-os-tag' }, t('cdr.objstyle_folder')) : null;
       const row = h('button', {
-        class: `v62-style-row ${st.id === activeId ? 'is-on' : ''}`,
-        type: 'button', dataset: { objstyleId: st.id }, title: st.name,
-      }, sw, h('span', { class: 'v62-style-name' }, st.name),
+        class: `v62-style-row v63-os-node ${st.id === activeId ? 'is-on' : ''}`,
+        type: 'button', dataset: { objstyleId: st.id, depth: String(node.depth), parent: st.parent || '' },
+        style: { '--depth': String(node.depth) }, title: st.name,
+      },
+        h('span', { class: 'v63-os-prefix' }, prefix),
+        sw,
+        h('span', { class: 'v62-style-name' }, st.name),
+        tag,
         h('span', { class: 'v62-style-ops' },
           h('i', { class: 'v62-style-op', dataset: { osAct: 'apply' }, title: t('cdr.objstyle_apply') }, '✓'),
           h('i', { class: 'v62-style-op', dataset: { osAct: 'update' }, title: t('cdr.objstyle_update') }, '↻'),
+          h('i', { class: 'v62-style-op', dataset: { osAct: 'derive' }, title: t('cdr.objstyle_derive') }, '＋'),
+          h('i', { class: 'v62-style-op', dataset: { osAct: 'folder' }, title: t('cdr.objstyle_folder_toggle') }, '▣'),
           h('i', { class: 'v62-style-op', dataset: { osAct: 'delete' }, title: t('cdr.objstyle_delete') }, '×')));
+      row.dataset.resolvedFill = resolved.fill;
       osList.appendChild(row);
+      for (const child of node.children) renderNode(child);
+    };
+    for (const node of styleTree(ctx)) renderNode(node);
+    // Sync parent dropdown & field editors.
+    const sel = ctx.qs('#v63-os-parent');
+    if (sel) {
+      const cur = sel.value;
+      clearEl(sel);
+      sel.appendChild(h('option', { value: '' }, t('cdr.objstyle_no_parent')));
+      for (const st of list) sel.appendChild(h('option', { value: st.id }, st.name));
+      sel.value = list.some((s) => s.id === cur) ? cur : ((sh && sh.objectStyleId) || '');
     }
+    const active = list.find((s) => s.id === ((sh && sh.objectStyleId) || sel?.value));
+    const resolved = active ? resolveObjectStyle(active.id, ctx) : null;
+    const fc = ctx.qs('#v63-os-fill'), sc = ctx.qs('#v63-os-stroke');
+    if (fc && document.activeElement !== fc) fc.value = hex(resolved && resolved.fill !== 'none' ? resolved.fill : '#bfdbfe', '#bfdbfe');
+    if (sc && document.activeElement !== sc) sc.value = hex(resolved && resolved.stroke !== 'none' ? resolved.stroke : '#0f172a', '#0f172a');
   }
   if (csList) {
     clearEl(csList);
@@ -369,13 +661,51 @@ export function mount(ctx) {
       const act = op ? op.dataset.osAct : 'apply';
       if (act === 'apply') applyObjectStyle(id, ctx);
       else if (act === 'update') updateObjectStyle(id, ctx);
-      else if (act === 'delete') deleteObjectStyle(id, ctx);
+      else if (act === 'derive') {
+        const created = createObjectStyle(ctx, { parent: id, name: `${ctx.t('cdr.objstyle_new')} · ${row.querySelector('.v62-style-name')?.textContent || id}` });
+        if (created) ctx.flash(ctx.t('cdr.objstyle_created'));
+      } else if (act === 'folder') {
+        const st = (ctx.objectStylesRef || []).find((s) => s.id === id);
+        if (st) { const before = ctx.snapshot(); st.folder = !st.folder; ctx.updatePanels(); ctx.commitHistory(before); }
+      } else if (act === 'delete') deleteObjectStyle(id, ctx);
     });
   }
   const on = (sel, fn) => { const el = ctx.qs(sel); if (el) el.addEventListener('click', fn); };
   on('#v62-os-create', () => {
     const st = createObjectStyle(ctx);
     if (st) ctx.flash(ctx.t('cdr.objstyle_created'));
+  });
+  on('#v63-os-folder', () => {
+    const st = createObjectStyle(ctx, { folder: true, name: ctx.t('cdr.objstyle_folder') });
+    if (st) ctx.flash(ctx.t('cdr.objstyle_created'));
+  });
+  const deriveId = () => {
+    const sh = ctx.primary && ctx.primary();
+    return (sh && sh.objectStyleId) || ctx.qs('#v63-os-parent')?.value || '';
+  };
+  on('#v63-os-derive', () => {
+    const parent = deriveId();
+    const st = createObjectStyle(ctx, { parent: parent || null });
+    if (st) ctx.flash(ctx.t('cdr.objstyle_created'));
+  });
+  on('#v63-os-reparent', () => {
+    const sh = ctx.primary && ctx.primary();
+    const id = (sh && sh.objectStyleId) || ctx.qs('#v63-os-parent')?.dataset.selectedId || '';
+    const parent = ctx.qs('#v63-os-parent')?.value || null;
+    if (id && reparentObjectStyle(id, parent, ctx)) ctx.flash(ctx.t('cdr.objstyle_reparented'));
+    else if (!id) ctx.flash(ctx.t('cdr.objstyle_missing'), true);
+  });
+  const fillEl = ctx.qs('#v63-os-fill'), strokeEl = ctx.qs('#v63-os-stroke');
+  const editStyleField = (field, value) => {
+    const sh = ctx.primary && ctx.primary();
+    const id = (sh && sh.objectStyleId) || ctx.qs('#v63-os-parent')?.dataset.selectedId || '';
+    if (id && setObjectStyleField(id, { [field]: value }, ctx)) ctx.flash(ctx.t('cdr.objstyle_updated'));
+  };
+  if (fillEl) fillEl.addEventListener('change', () => editStyleField('fill', fillEl.value));
+  if (strokeEl) strokeEl.addEventListener('change', () => editStyleField('stroke', strokeEl.value));
+  const parentSel = ctx.qs('#v63-os-parent');
+  if (parentSel) parentSel.addEventListener('change', () => {
+    parentSel.dataset.selectedId = (ctx.primary && ctx.primary()?.objectStyleId) || '';
   });
   on('#v62-os-apply', () => {
     const sh = ctx.primary && ctx.primary();

@@ -1,0 +1,47 @@
+sequenceDiagram
+  autonumber
+  participant U as 用户/CDP
+  participant R as xl/{actions,modals,slicer}.js
+  participant E as editor.js / gridui.js
+  participant C as src/{cmd,sheet,project}.rs
+  participant D as draw.js + cdr/*
+
+  Note over U,C: A 线 — X-1 复合下拉与选区右键迷你工具栏
+  U->>E: 点击 [data-act="paste"]（xlInline=1）
+  E->>R: pasteDropHook → xlHandlers.paste(el)
+  R->>R: openPopover(el, 5 项 .xl-popover)（#layers，不入 .editor-ribbon）
+  U->>R: 点击 paste_values / autosum 累计求和
+  R->>C: invoke('editor_set' | 'editor_set_range')
+  C->>C: ensure_editable(op) → finish() + tag_history()
+  C-->>E: EditorPatch → 重绘网格，一步撤销
+  U->>E: 选区右键 .eg-cell
+  E->>R: openCellContextMenu(cell)（openPopover）
+  E->>R: showMiniToolbar()（独立 #layers 浮层，位于菜单上方，13 图标项）
+  R-->>U: 原右键菜单与迷你工具栏同时可见；disabledRegistry() 灰化
+
+  Note over U,C: A 线 — E1 历史跳转 / E2 切片器 / E3 迷你图主题
+  U->>R: QAT [data-act="undo_history"] 点击（永不原生 disabled）
+  R->>C: editor_undo_history() → [{idx,label,icon}]
+  U->>R: jumpToHistory(1)
+  R->>C: editor_jump_history(1)
+  C->>C: ensure_editable(PROTECT_UNDO) → undo.split_off → redo 同序 push → restore(before)
+  C-->>E: EditorPatch；连续 editor_redo 回到最新态
+  U->>R: [data-act="slicer"] → editor_slicer_add(col, title)
+  C->>C: ensure_editable(AUTOFILTER) → push SlicerSpec → finish()
+  R->>E: syncSlicerFilterState → filterState.recompute → applyFilterChange()
+  R->>C: save_project → 非空写 sv["slicers"] / sparklines（不写空键）
+  U->>R: editor_spark_add(..., opts{axis_label:'minmax', theme:'gradient'})
+  C->>C: 原子校验 → SheetSpark 追加字段 → finish()
+  R->>E: sparkSvg() 单源 <text> + 内联 <linearGradient>（网格与 printCellEl 共享）
+
+  Note over U,D: B 线 — D1 标注 / D2 填充 / D3 样式继承
+  U->>D: .cdr-callout-fly-toggle → [data-callout="cloud"]
+  D->>D: CdrCallouts.insertCallout → snapshot → shapes.push → commitHistory
+  D->>D: drawShape / buildSvg → CdrCallouts.geometry(sh) 单源；四格式导出
+  U->>D: 双击标注 → editor textarea 提交新文字
+  D->>D: commitCalloutEdit → commitHistory(before) 一步撤销
+  U->>D: 属性栏 #cdr-prop-fill → #v63-fill-dialog 图样页签
+  D->>D: normalizePattern + patternTileSpec 实时预览 → 确认时 snapshot → sh.fill/pattern → commitHistory
+  U->>D: reparentObjectStyle(A, B) / 修改父样式
+  D->>D: checkInheritance 拒环 → resolveObjectStyle 递归合并 → propagateStyleTree 联动 → commitHistory
+  D-->>U: projectJson() version:3 + 可选 callout / objectStyles[].parent,folder

@@ -231,6 +231,12 @@ pub fn run(guismoke: bool) {
             cmd::raw_hidden_set,
             cmd::editor_table_style_set,
             cmd::raw_table_style_set,
+            // V6.3 A lane (E1 undo history / E2 slicers)
+            cmd::editor_undo_history,
+            cmd::editor_jump_history,
+            cmd::editor_slicer_add,
+            cmd::editor_slicer_remove,
+            cmd::editor_slicer_select,
         ]);
 
     if let Err(e) = builder.run(tauri::generate_context!()) {

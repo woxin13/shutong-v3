@@ -25,7 +25,8 @@ import { computeCf, CF_COLORS } from '../editor/cf.js';
 import { ACT_LABELS, RIBBON_TAB_ALL, getActiveRibbonTab, makeActions, wpsIconCount, wpsRibbon } from '../editor/xl/actions.js';
 import { visWidths, visWidth, visOffsets, hiddenSet, nextVisibleRow, nextVisibleCol } from '../editor/xl/geom.js';
 import { applyCellExtras } from '../editor/xl/grid_v6.js';
-import { openHideMenu } from '../editor/xl/modals.js';
+import { openHideMenu, openCellContextMenu, showMiniToolbar, isMiniToolbarVisible, setMiniToolbarVisible, miniToolbarItems,
+  PASTE_DROP_ITEMS, AUTOSUM_DROP_ITEMS } from '../editor/xl/modals.js';
 import { buildEditBar } from '../editor/xl/chrome.js';
 import { tableStyleOf } from '../editor/xl/tablestyle.js';
 import { bindBorderPaint, setBorderPaint, clampBorderWidth } from '../editor/xl/border_paint.js';
@@ -723,6 +724,22 @@ export async function openRawEditor() {
       const cell = h('div', { class: cls, style: { width: visWidth(widths, c, hidden.cols) + 'px', height: rowH(r) + 'px' }, title: String(txt ?? ''), dataset: { r: String(r), c: String(c) } },
         h('span', { class: 'eg-txt' }, displayTxt === undefined || displayTxt === null ? '' : String(displayTxt)));
       if (frzCol) cell.style.left = colX(c) + 'px';
+      // V6.3 X-1: same cell right-click menu + independent mini toolbar (raw drawer parity).
+      cell.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        sel = { r0: r, c0: c, r1: r, c1: c }; active = { r, c }; anchor = { r, c };
+        paintSelection();
+        const disabled = xlActions ? xlActions.disabledRegistry() : new Set();
+        const dispatchAct = (act, el) => {
+          const fn = xlActions && xlActions.xlHandlers && xlActions.xlHandlers[act];
+          if (fn) { fn(controls[act] || el); return; }
+          const legacy = handlers[act];
+          if (legacy) { legacy(controls[act] || el); return; }
+          xlActions?.xlErrors?.push('[xl] missing handler: ' + act);
+        };
+        const menuEl = openCellContextMenu(cell, { disabled, dispatchAct });
+        showMiniToolbar(e.clientX, e.clientY, { menuEl, disabled, dispatchAct });
+      });
       // V6.1 E2 cascade layer 2: table style (below explicit cell style & CF, above default grid).
       const tsLayer = tableStyleOf(r, c, effectiveTableFormats());
       if (tsLayer) {
@@ -1411,5 +1428,12 @@ export async function openRawEditor() {
     // V6.2 additive debug hooks (WPS iconization)
     get wpsIconCount() { return wpsIconCount; },
     wpsRibbon: () => wpsRibbon(drawer),
+    // V6.3 additive debug hooks (same shape as __editor, no slicers/spark/history in raw)
+    wpsDropdown: () => ({
+      paste: PASTE_DROP_ITEMS.map(([labelKey, icon, act]) => ({ act, labelKey, icon })),
+      autosum: AUTOSUM_DROP_ITEMS.map(([labelKey, icon, func]) => ({ act: 'autosum', func, labelKey, icon })),
+    }),
+    miniToolbar: () => ({ visible: isMiniToolbarVisible(), items: miniToolbarItems() }),
+    setMiniToolbarVisible: (on) => setMiniToolbarVisible(on),
   };
 }

@@ -767,9 +767,11 @@ pub struct SheetChart {
 fn default_chart_w() -> f64 { 420.0 }
 fn default_chart_h() -> f64 { 260.0 }
 
+fn default_spark_axis_label() -> String { "none".into() }
+
 /// V6.0 E7: inline in-cell sparkline. `r` / `c` are **1-based** (matching frontend
 /// `data-r` / `data-c`); `range` is a single row or column of this sheet (`A1:A5` / `B2:F2`).
-#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SheetSpark {
     #[serde(default)]
     pub id: u32,
@@ -793,15 +795,62 @@ pub struct SheetSpark {
     /// V6.2 E3: highlight highest / lowest points (additive).
     #[serde(default)]
     pub high_low: bool,
+    /// V6.3 E3: axis tick label mode (`"none"` | `"minmax"` | `"firstlast"`).
+    #[serde(default = "default_spark_axis_label")]
+    pub axis_label: String,
+    /// V6.3 E3: 6 palette theme id (`""` | `"blue"` | `"green"` | `"orange"` | `"red"` | `"gray"` | `"gradient"`).
+    #[serde(default)]
+    pub theme: String,
 }
 
-/// V6.2 E3: `editor_spark_add` command input only (not persisted as a separate object).
+impl Default for SheetSpark {
+    fn default() -> Self {
+        Self {
+            id: 0, r: 0, c: 0, range: String::new(), kind: String::new(), color: String::new(),
+            markers: false, show_axes: false, high_low: false,
+            axis_label: default_spark_axis_label(), theme: String::new(),
+        }
+    }
+}
+
+/// V6.2 E3 / V6.3 E3: `editor_spark_add` command input only (not persisted as a separate object).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct SparkOpts {
     #[serde(default)]
     pub show_axes: bool,
     #[serde(default)]
     pub high_low: bool,
+    /// V6.3 E3 trailing additive field; `None` defaults to `"none"`.
+    #[serde(default)]
+    pub axis_label: Option<String>,
+    /// V6.3 E3 trailing additive field; `None` defaults to `""` (use `sp.color`).
+    #[serde(default)]
+    pub theme: Option<String>,
+}
+
+/// V6.3 E2: one persisted slicer card bound to a 1-based column.
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub struct SlicerSpec {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub col: usize,
+    #[serde(default)]
+    pub title: String,
+    /// Selected display values; empty means all values of the column.
+    #[serde(default)]
+    pub selected: Vec<String>,
+}
+
+/// V6.3 E1: one session-only undo history entry (query response, never persisted).
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub struct HistoryEntry {
+    #[serde(default)]
+    pub idx: u32,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub icon: String,
 }
 
 /// V6.1 E1: 1-based hidden row / column indices (deduplicated, ascending).
@@ -1094,6 +1143,9 @@ pub struct EditorMeta {
     /// V6.1 E2: table-style bands (additive).
     #[serde(default)]
     pub table_formats: Vec<TableFormat>,
+    /// V6.3 E2: slicer cards for the active sheet (additive).
+    #[serde(default)]
+    pub slicers: Vec<SlicerSpec>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -1159,6 +1211,9 @@ pub struct EditorPage {
     /// V6.1 E2: table-style bands (additive).
     #[serde(default)]
     pub table_formats: Vec<TableFormat>,
+    /// V6.3 E2: slicer cards for the active sheet (additive).
+    #[serde(default)]
+    pub slicers: Vec<SlicerSpec>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -1238,6 +1293,12 @@ pub struct EditorPatch {
     /// V6.1 E2: table-style bands echoed on every patch (additive).
     #[serde(default)]
     pub table_formats: Vec<TableFormat>,
+    /// V6.3 E2: slicer cards echoed on every patch (additive).
+    #[serde(default)]
+    pub slicers: Vec<SlicerSpec>,
+    /// V6.3 E1: undo history entries (only populated by `editor_undo_history`; session-only).
+    #[serde(default)]
+    pub history: Vec<HistoryEntry>,
 }
 
 /// V5.1: read-only workbook shell view returned by the sheet_* commands.

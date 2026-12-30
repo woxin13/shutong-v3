@@ -114,6 +114,8 @@ pub struct AppInner {
     pub pending_protect_hash: String,
     pub pending_protect_allow: u32,
     pub pending_sparklines: Vec<crate::model::SheetSpark>,
+    /// V6.3 E2: single-sheet slicer cards staged before `edit` exists.
+    pub pending_slicers: Vec<crate::model::SlicerSpec>,
     /// V6.1 E1/E2: single-sheet hidden dims / table styles staged before `edit` exists.
     pub pending_hidden: crate::model::HiddenDims,
     pub pending_table_formats: Vec<crate::model::TableFormat>,
@@ -145,6 +147,7 @@ impl AppInner {
             && self.pending_col_widths.is_empty() && self.pending_row_heights.is_empty()
             && self.pending_pivot.is_none() && self.pending_charts.is_empty()
             && !self.pending_protected && self.pending_sparklines.is_empty()
+            && self.pending_slicers.is_empty()
             && self.pending_protect_hash.is_empty()
             && self.pending_protect_allow == crate::model::PROTECT_ALLOW_DEFAULT
             && self.pending_hidden.rows.is_empty() && self.pending_hidden.cols.is_empty()
@@ -168,6 +171,11 @@ impl AppInner {
                 sm.protect_allow = self.pending_protect_allow;
             }
             if !self.pending_sparklines.is_empty() { sm.sparklines = self.pending_sparklines.clone(); }
+            if !self.pending_slicers.is_empty() {
+                sm.slicers = self.pending_slicers.iter()
+                    .filter(|s| s.col > 0 && s.col <= sm.n_cols())
+                    .cloned().collect();
+            }
             if has_v61 {
                 if let Ok(h) = sm.normalize_hidden(&ph.rows, &ph.cols) { sm.hidden = h; }
                 sm.table_formats = sm.normalize_table_formats(&ptf);
@@ -182,6 +190,11 @@ impl AppInner {
             if !self.pending_charts.is_empty() { first.charts = self.pending_charts.clone(); }
             if self.pending_protected { first.protected = true; }
             if !self.pending_sparklines.is_empty() { first.sparklines = self.pending_sparklines.clone(); }
+            if !self.pending_slicers.is_empty() {
+                first.slicers = self.pending_slicers.iter()
+                    .filter(|s| s.col > 0 && s.col <= first.n_cols())
+                    .cloned().collect();
+            }
             if has_v61 {
                 if let Ok(h) = first.normalize_hidden(&ph.rows, &ph.cols) { first.hidden = h; }
                 first.table_formats = first.normalize_table_formats(&ptf);
@@ -197,6 +210,7 @@ impl AppInner {
         self.pending_protect_hash.clear();
         self.pending_protect_allow = crate::model::PROTECT_ALLOW_DEFAULT;
         self.pending_sparklines.clear();
+        self.pending_slicers.clear();
         self.pending_hidden = crate::model::HiddenDims::default();
         self.pending_table_formats.clear();
     }
@@ -259,6 +273,7 @@ impl AppInner {
             pending_protect_hash: String::new(),
             pending_protect_allow: crate::model::PROTECT_ALLOW_DEFAULT,
             pending_sparklines: Vec::new(),
+            pending_slicers: Vec::new(),
             pending_hidden: crate::model::HiddenDims::default(),
             pending_table_formats: Vec::new(),
             pending_raw_hidden: crate::model::HiddenDims::default(),

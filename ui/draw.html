@@ -563,7 +563,17 @@
             <input type="text" id="v62-os-name" class="draw-text" data-i18n-placeholder="cdr.objstyle_name" placeholder="样式名称">
             <button class="dbtn dbtn--sm" id="v62-os-rename" type="button" data-i18n="cdr.objstyle_rename"></button>
           </div>
-          <div class="v62-style-list" id="v62-os-list"></div>
+          <div class="v62-style-actions">
+            <button class="dbtn dbtn--sm" id="v63-os-derive" type="button" data-i18n="cdr.objstyle_derive"></button>
+            <button class="dbtn dbtn--sm" id="v63-os-folder" type="button" data-i18n="cdr.objstyle_folder"></button>
+            <button class="dbtn dbtn--sm" id="v63-os-reparent" type="button" data-i18n="cdr.objstyle_reparent"></button>
+          </div>
+          <div class="v62-style-actions">
+            <select id="v63-os-parent" class="draw-sel" data-i18n-title="cdr.objstyle_parent"></select>
+            <input type="color" id="v63-os-fill" class="draw-color" value="#bfdbfe" data-i18n-title="cdr.objstyle_edit_fill">
+            <input type="color" id="v63-os-stroke" class="draw-color" value="#0f172a" data-i18n-title="cdr.objstyle_edit_stroke">
+          </div>
+          <div class="v63-os-tree" id="v63-os-tree"><div class="v62-style-list" id="v62-os-list"></div></div>
         </div>
         <div class="v62-style-panel" data-docker-sub-panel="colorstyle" id="v62-cs-panel" hidden>
           <div class="draw-label" data-i18n="cdr.colorstyle_title"></div>
@@ -1023,6 +1033,48 @@
         <button class="dbtn dbtn--sm" id="v52-ps-cancel" type="button" data-i18n="cdr.cancel"></button>
         <button class="dbtn dbtn--sm dbtn--primary" id="v52-ps-apply" type="button" data-i18n="cdr.ok"></button>
       </div>
+    </div>
+  </div>
+  <div class="v63-fill-dialog" id="v63-fill-dialog" hidden role="dialog" aria-label="Fill">
+    <div class="v63-fill-head"><b data-i18n="cdr.fill_title"></b><button class="dbtn dbtn--sm" id="v63-fill-close" type="button" title="×">×</button></div>
+    <div class="v63-fill-tabs">
+      <button class="v63-fill-tab is-on" type="button" data-fill-tab="uniform" data-i18n="cdr.fill_tab_uniform"></button>
+      <button class="v63-fill-tab" type="button" data-fill-tab="pattern" data-i18n="cdr.fill_tab_pattern"></button>
+    </div>
+    <div class="v63-fill-body" data-fill-panel="uniform">
+      <div class="v63-fill-preview" id="v63-fill-preview"><canvas id="v63-fill-preview-canvas" width="240" height="72"></canvas></div>
+      <div class="v63-fill-swatches" id="v63-fill-swatches"></div>
+      <div class="v63-fill-row"><span class="draw-label" data-i18n="cdr.fill_hex"></span><input id="v63-fill-hex" class="draw-text" type="text" value="#fef3c7"></div>
+      <div class="v63-fill-row"><span class="draw-label" data-i18n="cdr.fill_rgb"></span>
+        <input id="v63-fill-r" class="draw-num" type="number" min="0" max="255" value="254">
+        <input id="v63-fill-g" class="draw-num" type="number" min="0" max="255" value="243">
+        <input id="v63-fill-b" class="draw-num" type="number" min="0" max="255" value="199"></div>
+      <div class="v63-fill-row"><span class="draw-label" data-i18n="cdr.fill_hsl"></span>
+        <input id="v63-fill-h" class="draw-num" type="number" min="0" max="360" value="48">
+        <input id="v63-fill-s" class="draw-num" type="number" min="0" max="100" value="96">
+        <input id="v63-fill-l" class="draw-num" type="number" min="0" max="100" value="89"></div>
+      <div class="v63-fill-hint" id="v63-fill-cmyk"></div>
+      <div class="v63-fill-hint is-err" id="v63-fill-error" hidden></div>
+    </div>
+    <div class="v63-fill-body" data-fill-panel="pattern" hidden>
+      <div class="v63-fill-preview" id="v63-fill-pat-preview"></div>
+      <div class="v63-fill-row"><span class="draw-label" data-i18n="cdr.fill_pat_kind"></span>
+        <select id="v63-fill-pat-kind" class="draw-sel"></select></div>
+      <div class="v63-fill-row"><span class="draw-label" data-i18n="cdr.fill_pat_color"></span>
+        <input type="color" id="v63-fill-pat-color" class="draw-color" value="#64748b">
+        <span class="draw-label" data-i18n="cdr.fill_pat_bg"></span>
+        <input type="color" id="v63-fill-pat-bg" class="draw-color" value="#ffffff">
+        <label class="draw-check"><input type="checkbox" id="v63-fill-pat-bg-on" checked><span data-i18n="cdr.fill_pat_bg_on"></span></label></div>
+      <div class="v63-fill-row"><span class="draw-label" data-i18n="cdr.fill_pat_angle"></span>
+        <input id="v63-fill-pat-angle" class="draw-num" type="number" min="-360" max="360" value="0">
+        <span class="draw-label" data-i18n="cdr.fill_pat_spacing"></span>
+        <input id="v63-fill-pat-spacing" class="draw-num" type="number" min="3" max="80" value="10"></div>
+      <div class="v63-fill-row"><span class="draw-label" data-i18n="cdr.fill_pat_scale"></span>
+        <input id="v63-fill-pat-scale" class="draw-num" type="number" min="0.25" max="4" step="0.05" value="1"></div>
+    </div>
+    <div class="v63-fill-foot">
+      <button class="dbtn dbtn--sm" id="v63-fill-cancel" type="button" data-i18n="cdr.cancel"></button>
+      <button class="dbtn dbtn--sm dbtn--primary" id="v63-fill-apply" type="button" data-i18n="cdr.ok"></button>
     </div>
   </div>
   <script type="module" src="js/draw/draw.js"></script>

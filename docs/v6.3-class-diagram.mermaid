@@ -1,0 +1,169 @@
+classDiagram
+  class Hist {
+    +Snapshot before
+    +Snapshot after
+    +String label
+    +String icon
+  }
+  class HistoryEntry {
+    +u32 idx
+    +String label
+    +String icon
+  }
+  class SlicerSpec {
+    +String id
+    +usize col
+    +String title
+    +Vec~String~ selected
+  }
+  class SheetSpark {
+    +u32 id
+    +usize r
+    +usize c
+    +String range
+    +String kind
+    +String color
+    +bool markers
+    +bool show_axes
+    +bool high_low
+    +String axis_label
+    +String theme
+  }
+  class SparkOpts {
+    +bool show_axes
+    +bool high_low
+    +Option~String~ axis_label
+    +Option~String~ theme
+  }
+  class SheetModel {
+    +Vec~Hist~ undo
+    +Vec~Hist~ redo
+    +Vec~SlicerSpec~ slicers
+    +Vec~SheetSpark~ sparklines
+    +u32 protect_allow
+    +bool protect_transition_undo
+    +snapshot() Snapshot
+    +restore(s Snapshot)
+    +jump_history(idx u32) EditorPatch
+    +spark_add(opts SparkOpts) EditorPatch
+  }
+  class Snapshot {
+    +Vec~SlicerSpec~ slicers
+    +Vec~SheetSpark~ sparklines
+    +u32 protect_allow
+    +bool protect_transition_undo
+  }
+  class CmdApi {
+    <<module: src/cmd.rs>>
+    +ensure_editable(g AppInner, op u32) AppResult
+    +tag_history(g AppInner, label str, icon str)
+    +editor_undo_history() Vec~HistoryEntry~
+    +editor_jump_history(idx u32) EditorPatch
+    +editor_slicer_add(col u32, title Option) EditorPatch
+    +editor_slicer_remove(id String) EditorPatch
+    +editor_slicer_select(id String, selected Vec) EditorPatch
+    +editor_spark_add(r u32, c u32, range String, opts SparkOpts) EditorPatch
+  }
+  class ProjectIO {
+    <<module: src/project.rs>>
+    +build_doc() Value
+    +sheet_from_doc(v Value) SheetModel
+    +open_from_doc(doc Value) AppResult
+  }
+  class XlActions {
+    <<module: xl/actions.js>>
+    +xlHandlers Map
+    +disabledRegistry(allow u32) Set
+    +syncDisabled(root)
+    +dispatch(e Event)
+  }
+  class XlModals {
+    <<module: xl/modals.js>>
+    +openPasteDrop(anchor, ctx)
+    +openAutoSumDrop(anchor, ctx)
+    +openCellContextMenu(anchor, ctx)
+    +buildMiniToolbar(ctx)
+    +openUndoHistory(anchor, ctx)
+    +openSparkModal(ctx)
+  }
+  class XlSlicer {
+    <<module: xl/slicer.js (new)>>
+    +mount(ctx)
+    +cardCounts(slicer, rows, filterState) Map
+    +syncSlicerFilterState(slicers, filterState)
+  }
+  class GridV6 {
+    <<module: xl/grid_v6.js>>
+    +sparkSvg(sp, values) SVGElement
+    +SPARK_THEMES Map
+    +sparkLabel(sp, values) String
+  }
+  class EditorState {
+    <<module: editor/editor.js>>
+    +filterState Object
+    +miniToolbarVisible bool
+    +pasteDropHook Function
+    +autosumDropHook Function
+    +applyFilterChange()
+    +editorDebug Object
+  }
+  class CdrCallouts {
+    <<module: cdr/callouts.js (new)>>
+    +CALLOUT_KINDS Array
+    +geometry(sh) Object
+    +renderCanvas(c, sh, ctx)
+    +renderSvg(sh, ctx, opts) String
+    +textOf(sh) String
+    +mount(ctx)
+  }
+  class CdrFillDialog {
+    <<module: cdr/fill_dialog.js (new)>>
+    +open(tab String)
+    +applyFill(spec Object) bool
+    +rgbToCmyk(rgb Array) Array
+    +mount(ctx)
+  }
+  class CdrStyles {
+    <<module: cdr/styles.js>>
+    +PRESET_OBJECT_STYLES Array
+    +normalizeObjectStyles(raw) Array
+    +resolveObjectStyle(id, ctx) Object
+    +diffStyle(derived, base) Object
+    +propagateStyleTree(ctx, rootId)
+    +reparentObjectStyle(id, parent, ctx) bool
+    +mount(ctx)
+  }
+  class DrawState {
+    <<module: draw/draw.js>>
+    +Array~Shape~ shapes
+    +Array~Page~ pages
+    +Array~ObjectStyle~ objectStyles
+    +snapshot() String
+    +commitHistory(before)
+    +drawScene(c, opts)
+    +buildSvg(grid, transparent)
+    +cdrCtx Object
+    +drawDebug Object
+  }
+
+  Hist *-- SheetModel : undo/redo
+  SlicerSpec *-- SheetModel : slicers[]
+  SlicerSpec *-- Snapshot : slicers[]
+  SheetSpark *-- SheetModel : sparklines[]
+  SheetSpark *-- Snapshot : sparklines[]
+  SheetModel --> Snapshot : snapshot/restore
+  SheetModel --> HistoryEntry : jump_history
+  CmdApi --> SheetModel : guards + finish + tag
+  CmdApi ..> SparkOpts : trailing optional arg
+  ProjectIO --> SheetModel : stproj read/write
+  XlActions --> XlModals : openPasteDrop / openAutoSumDrop / openUndoHistory
+  XlActions --> XlSlicer : slicer acts
+  XlActions --> EditorState : disabledRegistry / dispatch
+  XlModals --> EditorState : ctx callbacks
+  XlSlicer --> EditorState : filterState sync
+  GridV6 --> EditorState : sparkSvg / applyCellExtras
+  CdrCallouts --> DrawState : geometry + edit + snapshot
+  CdrFillDialog --> DrawState : sh.fill / sh.pattern + snapshot
+  CdrStyles --> DrawState : resolveObjectStyle + propagate
+  DrawState --> CdrCallouts : drawScene / buildSvg
+  DrawState --> CdrStyles : objectStylesRef / resolveColor

@@ -1342,7 +1342,7 @@ fn v60_spark_add_remove_validation_and_row_remap() {
         let sm = g.edit.as_mut().unwrap();
         sm.sparklines.clear();
         for id in 1..=200u32 {
-            sm.sparklines.push(SheetSpark { id, r: 2, c: 6, range: "A1:A5".into(), kind: "line".into(), color: "#FF0000".into(), markers: false, show_axes: false, high_low: false });
+            sm.sparklines.push(SheetSpark { id, r: 2, c: 6, range: "A1:A5".into(), kind: "line".into(), color: "#FF0000".into(), markers: false, show_axes: false, high_low: false, axis_label: String::new(), theme: String::new() });
         }
     }
     assert_eq!(cmd::editor_spark_add(v60_s(&st), 2, 6, "A1:A5".into(), "line".into(), "#FF0000".into(), None, None).unwrap_err().message,
@@ -1997,7 +1997,7 @@ fn v62_spark_four_kinds_opts_and_atomic_reject() {
     ).unwrap();
     assert_eq!(p.sparklines.len(), 1);
     assert!(!p.sparklines[0].show_axes && !p.sparklines[0].high_low);
-    let opts = SparkOpts { show_axes: true, high_low: true };
+    let opts = SparkOpts { show_axes: true, high_low: true, axis_label: None, theme: None };
     for (idx, kind) in ["column", "winloss", "stacked"].iter().enumerate() {
         let p = cmd::editor_spark_add(
             v60_s(&st), 1, 8 + idx as u32, "A1:A2".into(), (*kind).into(),
@@ -2052,4 +2052,302 @@ fn v62_spark_four_kinds_opts_and_atomic_reject() {
     let sp = p.sparklines.iter().find(|s| s.id == spark_id).unwrap();
     assert_eq!(sp.kind, "column");
     assert!(sp.show_axes && sp.high_low);
+}
+
+/* ---------------------------------------------------------------------------
+ * V6.3 A lane (E1 undo history / E2 slicers / E3 sparkline labels & themes)
+ * --------------------------------------------------------------------------- */
+
+const V63_HIST_ICONS: &[&str] = &[
+    "clipboard", "paste", "paste_values", "transpose", "bold", "border", "merge", "clear",
+    "fill_down", "painter", "insert_row", "delete_row", "sort_asc", "dedup", "format_cells",
+    "hide_rows", "table_style", "validation", "conditional", "validation", "spark", "filter", "settings",
+];
+
+#[test]
+fn v63_hist_labels_jump_history_and_redo_walk() {
+    let (st, _dir, _csv) = v60_setup("v63_hist1", &[
+        vec!["A", "B", "C"], vec!["1", "x", "10"], vec!["2", "y", "20"],
+        vec!["3", "z", "30"], vec!["4", "w", "40"],
+    ]);
+    {
+        let mut g = st.inner.lock().unwrap();
+        let sm = g.edit.as_mut().unwrap();
+        sm.undo.clear();
+        sm.redo.clear();
+        sm.n_edits = 0;
+    }
+    assert!(cmd::editor_undo_history(v60_s(&st)).unwrap().is_empty());
+
+    cmd::editor_set(v60_s(&st), 2, 1, "11".into()).unwrap();
+    cmd::editor_style(v60_s(&st), 2, 1, 2, 1, json!({"bold": true})).unwrap();
+    cmd::editor_set_range(v60_s(&st), 3, 1, vec![vec!["22".into()]], None, None, None).unwrap();
+    cmd::editor_border(v60_s(&st), 2, 1, 2, 1, "all".into(), "#000000".into(), "solid".into(), None).unwrap();
+
+    let hist = cmd::editor_undo_history(v60_s(&st)).unwrap();
+    assert_eq!(hist.len(), 4);
+    for (i, h) in hist.iter().enumerate() {
+        assert_eq!(h.idx, (i + 1) as u32);
+        assert!(h.label.starts_with("xl.hist_"), "{:?}", h.label);
+        assert!(V63_HIST_ICONS.contains(&h.icon.as_str()), "invalid icon: {}", h.icon);
+    }
+    assert_eq!(hist[0].label, "xl.hist_set");
+    assert_eq!(hist[1].label, "xl.hist_style");
+    assert_eq!(hist[3].label, "xl.hist_border");
+
+    let total_before: usize = {
+        let g = st.inner.lock().unwrap();
+        let sm = g.edit.as_ref().unwrap();
+        sm.undo.len() + sm.redo.len()
+    };
+    let jump = cmd::editor_jump_history(v60_s(&st), 1).unwrap();
+    assert_eq!(jump.undo_depth, 0);
+    assert_eq!(jump.redo_depth, 4);
+    assert_eq!(jump.n_edits, 0);
+    assert_eq!(cmd::editor_page(v60_s(&st), None, None).unwrap().rows[1].cells[0], "1");
+    {
+        let g = st.inner.lock().unwrap();
+        let sm = g.edit.as_ref().unwrap();
+        assert_eq!(sm.undo.len() + sm.redo.len(), total_before, "jump preserves stack total");
+    }
+    for _ in 0..4 { assert!(cmd::editor_redo(v60_s(&st)).unwrap().ok); }
+    let latest = cmd::editor_page(v60_s(&st), None, None).unwrap();
+    assert_eq!(latest.rows[1].cells[0], "11");
+    assert_eq!(latest.rows[2].cells[0], "22");
+    assert_eq!(latest.rows[1].styles[0].bold, true);
+    assert!(latest.rows[1].styles[0].borders.iter().any(|b| *b));
+    assert_eq!(cmd::editor_undo_history(v60_s(&st)).unwrap().len(), 4, "redo walk does not change history");
+
+    for bad in [0u32, 5u32, 999u32] {
+        assert!(cmd::editor_jump_history(v60_s(&st), bad).unwrap_err().message.contains("历史索引越界"));
+    }
+    let g = st.inner.lock().unwrap();
+    let sm = g.edit.as_ref().unwrap();
+    assert_eq!(sm.undo.len(), 4);
+    assert_eq!(sm.redo.len(), 0);
+}
+
+#[test]
+fn v63_guard_protect_jump_and_history_session_only() {
+    let (st, dir, csv) = v60_setup("v63_hist2", &[
+        vec!["A", "B"], vec!["1", "x"], vec!["2", "y"], vec!["3", "z"],
+    ]);
+    {
+        let mut g = st.inner.lock().unwrap();
+        let sm = g.edit.as_mut().unwrap();
+        sm.undo.clear();
+        sm.redo.clear();
+        sm.n_edits = 0;
+    }
+    cmd::editor_set(v60_s(&st), 2, 1, "10".into()).unwrap();
+    cmd::editor_set(v60_s(&st), 2, 2, "p".into()).unwrap();
+
+    // Legacy 1-arg protection: allow=0x03, protect_transition_undo=false → jump rejected.
+    cmd::editor_sheet_protect(v60_s(&st), true, None, None).unwrap();
+    let err = cmd::editor_jump_history(v60_s(&st), 1).unwrap_err();
+    assert!(err.message.contains("工作表受保护"), "{:?}", err.message);
+    assert!(cmd::editor_undo_history(v60_s(&st)).unwrap().len() >= 2, "history query is read-only");
+
+    // Explicit allow with PROTECT_UNDO bit permits jump; jump never pushes a new Hist.
+    let allow = PROTECT_ALLOW_DEFAULT | PROTECT_ALLOW_PROTECT_UNDO;
+    cmd::editor_sheet_protect(v60_s(&st), true, None, Some(allow)).unwrap();
+    let depth = cmd::editor_undo_history(v60_s(&st)).unwrap().len();
+    let p = cmd::editor_jump_history(v60_s(&st), 1).unwrap();
+    assert!(p.ok);
+    assert_eq!(p.undo_depth, 0);
+    assert_eq!(p.redo_depth, depth, "jump moves all histories into redo without pushing");
+    assert_eq!(cmd::editor_undo_history(v60_s(&st)).unwrap().len(), 0, "jump does not push undo");
+    cmd::editor_sheet_protect(v60_s(&st), false, None, None).unwrap();
+
+    let path = dir.join("v63_hist.stproj");
+    {
+        let mut g = st.inner.lock().unwrap();
+        project::save_project(&mut g, &path).unwrap();
+    }
+    let doc = project::read_doc(&path).unwrap();
+    assert!(!doc.to_string().contains("\"history\""), "undo history is session-only");
+    let mut inner2 = new_inner(&dir);
+    let opened = project::open_from_doc(&mut inner2, &doc, path.to_str().unwrap(), &csv).unwrap();
+    assert!(opened.ok);
+    assert!(inner2.warnings.is_empty(), "V1.4-compatible read has no warnings: {:?}", inner2.warnings);
+}
+
+#[test]
+fn v63_slicer_crud_limits_stproj_and_autofilter_guard() {
+    let (st, dir, csv) = v60_setup("v63_slicer1", &[
+        vec!["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"],
+        vec!["alpha", "x", "10", "d", "e", "f", "g", "h", "i", "j"],
+        vec!["beta", "y", "20", "d", "e", "f", "g", "h", "i", "j"],
+        vec!["alpha", "z", "30", "d", "e", "f", "g", "h", "i", "j"],
+        vec!["gamma", "x", "40", "d", "e", "f", "g", "h", "i", "j"],
+    ]);
+    let mut uniq = Vec::<String>::new();
+    for row in &cmd::editor_page(v60_s(&st), None, None).unwrap().rows {
+        let v = row.cells[0].clone();
+        if !uniq.contains(&v) { uniq.push(v); }
+    }
+    let p = cmd::editor_slicer_add(v60_s(&st), 1, Some("类别".into())).unwrap();
+    assert_eq!(p.slicers.len(), 1);
+    let sp = &p.slicers[0];
+    assert_eq!(sp.id, "sl_1");
+    assert_eq!(sp.col, 1);
+    assert_eq!(sp.title, "类别");
+    assert_eq!(sp.selected, uniq);
+
+    let p2 = cmd::editor_slicer_select(v60_s(&st), sp.id.clone(), vec!["alpha".into(), "beta".into()]).unwrap();
+    assert_eq!(p2.slicers[0].selected, vec!["alpha", "beta"]);
+    assert_eq!(cmd::editor_undo(v60_s(&st)).unwrap().slicers[0].selected, uniq);
+    assert!(cmd::editor_slicer_select(v60_s(&st), sp.id.clone(), vec!["NOPE".into()]).is_err());
+    assert!(cmd::editor_slicer_remove(v60_s(&st), "missing".into()).is_err());
+
+    // Validation: zero/over-range col, blank title, duplicate col, >8 cards, >200 unique values.
+    assert!(cmd::editor_slicer_add(v60_s(&st), 0, None).is_err());
+    assert!(cmd::editor_slicer_add(v60_s(&st), 99, None).is_err());
+    assert!(cmd::editor_slicer_add(v60_s(&st), 2, Some("   ".into())).is_err());
+    assert!(cmd::editor_slicer_add(v60_s(&st), 1, None).is_err());
+    for col in 2..=8 { cmd::editor_slicer_add(v60_s(&st), col, None).unwrap(); }
+    assert_eq!(cmd::editor_slicer_add(v60_s(&st), 9, None).unwrap_err().message.contains("上限 8"), true);
+    for col in 2..=8 {
+        let id = format!("sl_{}", col);
+        cmd::editor_slicer_remove(v60_s(&st), id).unwrap();
+    }
+    assert_eq!(cmd::editor_slicer_remove(v60_s(&st), "sl_1".into()).unwrap().slicers.len(), 0);
+    cmd::editor_undo(v60_s(&st)).unwrap(); // restore sl_1
+
+    // AUTOFILTER guard: default allow=0x03 rejects; allow|0x40 permits.
+    cmd::editor_sheet_protect(v60_s(&st), true, None, None).unwrap();
+    assert!(cmd::editor_slicer_add(v60_s(&st), 2, None).unwrap_err().message.contains("工作表受保护"));
+    assert!(cmd::editor_slicer_select(v60_s(&st), "sl_1".into(), vec![]).unwrap_err().message.contains("工作表受保护"));
+    assert!(cmd::editor_slicer_remove(v60_s(&st), "sl_1".into()).unwrap_err().message.contains("工作表受保护"));
+    cmd::editor_sheet_protect(v60_s(&st), true, None, Some(PROTECT_ALLOW_DEFAULT | PROTECT_ALLOW_AUTOFILTER)).unwrap();
+    assert!(cmd::editor_slicer_select(v60_s(&st), "sl_1".into(), vec!["alpha".into()]).unwrap().ok);
+    cmd::editor_sheet_protect(v60_s(&st), false, None, None).unwrap();
+
+    // Workbook path .stproj roundtrip.
+    let path = dir.join("v63_slicer_wb.stproj");
+    {
+        let mut g = st.inner.lock().unwrap();
+        project::save_project(&mut g, &path).unwrap();
+    }
+    let doc = project::read_doc(&path).unwrap();
+    assert_eq!(doc["workbook"]["sheets"][0]["slicers"].as_array().unwrap().len(), 1);
+    let mut inner2 = new_inner(&dir);
+    assert!(project::open_from_doc(&mut inner2, &doc, path.to_str().unwrap(), &csv).unwrap().ok);
+    assert_eq!(inner2.workbook.sheets[0].slicers.len(), 1);
+    assert_eq!(inner2.workbook.sheets[0].slicers[0].id, "sl_1");
+    assert!(inner2.warnings.is_empty());
+
+    // Single-sheet path .stproj roundtrip via pending_slicers.
+    let rows: Vec<Vec<String>> = (0..201).map(|i| vec![format!("u{}", i), "x".to_string()]).collect();
+    let refs: Vec<Vec<&str>> = rows.iter().map(|r| r.iter().map(|s| s.as_str()).collect()).collect();
+    let (st_big, dir_big, _) = v60_setup("v63_slicer2", &refs);
+    assert!(cmd::editor_slicer_add(v60_s(&st_big), 1, None).unwrap_err().message.contains("200"));
+    let path2 = dir_big.join("v63_slicer_single.stproj");
+    {
+        let mut g = st_big.inner.lock().unwrap();
+        project::save_project(&mut g, &path2).unwrap();
+    }
+    let doc2 = project::read_doc(&path2).unwrap();
+    assert!(doc2.get("slicers").is_none(), "workbook path writes slicers per sheet only");
+    let mut inner3 = new_inner(&dir_big);
+    let single = json!({"format": "shutong-project", "version": 2, "slicers": [{
+        "id": "sl_1", "col": 1, "title": "类别", "selected": ["alpha"]
+    }]});
+    assert!(project::open_from_doc(&mut inner3, &single, "", &csv).unwrap().ok);
+    assert!(inner3.warnings.is_empty());
+    assert_eq!(inner3.pending_slicers.len(), 1);
+    let st3 = v60_state(inner3, &dir_big);
+    {
+        let mut g = st3.inner.lock().unwrap();
+        g.edit = Some(v52_sheet(&[vec!["A", "B"], vec!["alpha", "x"], vec!["beta", "y"]]));
+        g.apply_pending_sheet_annotations();
+        assert_eq!(g.edit.as_ref().unwrap().slicers.len(), 1);
+        assert_eq!(g.edit.as_ref().unwrap().slicers[0].title, "类别");
+        assert!(g.pending_slicers.is_empty());
+    }
+}
+
+#[test]
+fn v63_spark_axis_label_theme_and_atomic_reject() {
+    let (st, dir, csv) = v60_setup("v63_spark1", &[
+        vec!["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"],
+        vec!["1", "2", "3", "0", "0", "0", "0", "0", "0", "0"],
+        vec!["4", "5", "6", "0", "0", "0", "0", "0", "0", "0"],
+        vec!["7", "8", "9", "0", "0", "0", "0", "0", "0", "0"],
+    ]);
+    let themes = ["blue", "green", "orange", "red", "gray", "gradient"];
+    let kinds = ["line", "column", "winloss", "stacked"];
+    for i in 0..4 {
+        let opts = SparkOpts {
+            show_axes: i % 2 == 0, high_low: i % 2 == 1,
+            axis_label: Some(if i % 2 == 0 { "minmax" } else { "firstlast" }.into()),
+            theme: Some(themes[i].into()),
+        };
+        let p = cmd::editor_spark_add(
+            v60_s(&st), 2, 5 + i as u32, "A2:A4".into(), kinds[i].into(),
+            "#107C41".into(), Some(true), Some(opts),
+        ).unwrap();
+        let sp = p.sparklines.last().unwrap();
+        assert_eq!(sp.axis_label, if i % 2 == 0 { "minmax" } else { "firstlast" });
+        assert_eq!(sp.theme, themes[i]);
+        assert_eq!(sp.show_axes, i % 2 == 0);
+        assert_eq!(sp.high_low, i % 2 == 1);
+    }
+    // Themes 4 and 5 on additional sparklines.
+    for (idx, th) in themes.iter().enumerate().skip(4) {
+        let p = cmd::editor_spark_add(v60_s(&st), 3, 5 + (idx - 4) as u32, "A2:A4".into(), "line".into(),
+            "#107C41".into(), None, Some(SparkOpts { show_axes: false, high_low: false, axis_label: None, theme: Some((*th).into()) })).unwrap();
+        assert_eq!(p.sparklines.last().unwrap().theme, *th);
+        assert_eq!(p.sparklines.last().unwrap().axis_label, "none");
+    }
+    // Legacy V6.2 opts defaults.
+    let p = cmd::editor_spark_add(v60_s(&st), 4, 5, "A2:A4".into(), "line".into(), "#107C41".into(), None,
+        Some(SparkOpts { show_axes: true, high_low: true, axis_label: None, theme: None })).unwrap();
+    let legacy = p.sparklines.last().unwrap();
+    assert_eq!(legacy.axis_label, "none");
+    assert_eq!(legacy.theme, "");
+    assert!(legacy.show_axes && legacy.high_low);
+
+    let undo_before = {
+        let g = st.inner.lock().unwrap();
+        g.edit.as_ref().unwrap().undo.len()
+    };
+    let count = cmd::editor_page(v60_s(&st), None, None).unwrap().sparklines.len();
+    for (axis, theme) in [("bogus", ""), ("minmax", "purple")] {
+        let e = cmd::editor_spark_add(v60_s(&st), 4, 6, "A2:A4".into(), "line".into(), "#107C41".into(), None,
+            Some(SparkOpts { show_axes: false, high_low: false, axis_label: Some(axis.into()), theme: Some(theme.into()) })).unwrap_err();
+        assert!(e.message.contains("迷你图"), "{:?}", e.message);
+        let g = st.inner.lock().unwrap();
+        assert_eq!(g.edit.as_ref().unwrap().undo.len(), undo_before, "invalid opts reject atomically");
+    }
+    assert_eq!(cmd::editor_page(v60_s(&st), None, None).unwrap().sparklines.len(), count);
+
+    let path = dir.join("v63_spark.stproj");
+    {
+        let mut g = st.inner.lock().unwrap();
+        project::save_project(&mut g, &path).unwrap();
+    }
+    let doc = project::read_doc(&path).unwrap();
+    let sparks = doc["workbook"]["sheets"][0]["sparklines"].as_array().unwrap();
+    assert_eq!(sparks.len(), count);
+    for sp in sparks {
+        if sp.get("axis_label").is_some() { assert_ne!(sp["axis_label"], json!("none")); }
+        if sp.get("theme").is_some() { assert_ne!(sp["theme"], json!("")); }
+    }
+    assert_eq!(sparks[0]["axis_label"], json!("minmax"));
+    assert_eq!(sparks[0]["theme"], json!("blue"));
+    let mut inner2 = new_inner(&dir);
+    assert!(project::open_from_doc(&mut inner2, &doc, path.to_str().unwrap(), &csv).unwrap().ok);
+    assert_eq!(inner2.workbook.sheets[0].sparklines[0].axis_label, "minmax");
+    assert_eq!(inner2.workbook.sheets[0].sparklines[0].theme, "blue");
+    assert_eq!(inner2.workbook.sheets[0].sparklines.last().unwrap().axis_label, "none");
+    assert!(inner2.warnings.is_empty());
+    let st2 = v60_state(inner2, &dir);
+    let _ = cmd::editor_open(v60_s(&st2)).unwrap();
+    let id = cmd::editor_page(v60_s(&st2), None, None).unwrap().sparklines[0].id;
+    let removed = cmd::editor_spark_remove(v60_s(&st2), id).unwrap();
+    assert_eq!(removed.sparklines.len(), count - 1);
+    let undone = cmd::editor_undo(v60_s(&st2)).unwrap();
+    assert_eq!(undone.sparklines.len(), count);
+    assert_eq!(undone.sparklines[0].theme, "blue");
 }

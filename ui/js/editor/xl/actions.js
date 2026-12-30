@@ -20,7 +20,11 @@ import { fitZoom } from './zoom_wheel.js';
 import {
   openDedupModal, openHideMenu, openProtectModal, openUnprotectModal, openSparkModal,
   sparkContextMenu, openSelectionPane, PROTECT_ALLOW_BITS,
+  PASTE_DROP_ITEMS, AUTOSUM_DROP_ITEMS, MINI_TOOLBAR_ACTS, miniToolbarItems,
+  isMiniToolbarVisible, setMiniToolbarVisible, openPasteDrop, openAutoSumDrop,
+  openUndoHistory, openCellContextMenu, showMiniToolbar, closeMiniToolbar,
 } from './modals.js';
+import * as Slicer from './slicer.js';
 
 export { ACT_LABELS, buildRibbon, buildTabRow, buildGroups, switchRibbonTab, filterRibbonControls, getActiveRibbonTab, RIBBON_TABS, RIBBON_TAB_ALL, decorateControl, wpsRibbon, wpsIconCount } from './ribbon.js';
 
@@ -56,7 +60,7 @@ const ACTS_BY_BIT = {
   [PROTECT_BITS.INSERT]: ['insert_row', 'insert_col'],
   [PROTECT_BITS.DELETE]: ['delete_row', 'delete_col'],
   [PROTECT_BITS.SORT]: ['sort_asc', 'sort_desc', 'sort_multi'],
-  [PROTECT_BITS.AUTOFILTER]: ['filter', 'clear_filter'],
+  [PROTECT_BITS.AUTOFILTER]: ['filter', 'clear_filter', 'slicer', 'slicer-add'],
 };
 
 /** Compute the exact disabled act set for a given allow bitmask (default 0b0011 = V6.1 baseline). */
@@ -205,7 +209,10 @@ export function makeActions(ctx = {}) {
         const r = Number(rc[2]);
         const payload = {
           r, c, range: args.range, kind: args.kind, color: args.color, markers: args.markers,
-          opts: { show_axes: !!args.show_axes, high_low: !!args.high_low },
+          opts: {
+            show_axes: !!args.show_axes, high_low: !!args.high_low,
+            axis_label: args.axis_label || 'none', theme: args.theme || '',
+          },
         };
         if (existing && existing.id) {
           wrapPromise(patchCall('editor_spark_remove', { id: existing.id }), () => {
@@ -292,6 +299,53 @@ export function makeActions(ctx = {}) {
     'qat-export': guard(() => ctx.exportWorkbookXlsx?.()),
     'undo': guard(() => ctx.doUndo?.()),
     'redo': guard(() => ctx.doRedo?.()),
+    /* V6.3 E1: QAT undo▾ never natively disabled; empty history shows an inert placeholder. */
+    'undo_history': guard(async (el) => {
+      let entries = [];
+      try { entries = ctx.undoHistory ? (await ctx.undoHistory()) || [] : []; }
+      catch (e) { entries = []; }
+      return openUndoHistory(el || ctx.activeAnchor || document.body, {
+        entries,
+        onJump: (idx) => ctx.jumpToHistory ? ctx.jumpToHistory(idx) : null,
+      });
+    }),
+    /* V6.3 X-1: compound dropdown hooks (D-63-02, retaining xlInline + original actions). */
+    'paste': guard((el) => {
+      if (disabledRegistry().has('paste')) { toast(t('xl.protect_guard'), 'err'); return; }
+      return openPasteDrop(el || ctx.activeAnchor || document.body, {
+        disabled: disabledRegistry(),
+        onPick: (kind) => {
+          if (kind === 'paste_values') return ctx.pasteValues ? ctx.pasteValues() : runLegacy('paste_values', el);
+          if (kind === 'paste') return ctx.pasteKeep ? ctx.pasteKeep() : runLegacy('paste', el);
+          if (kind === 'transpose') return ctx.transpose ? ctx.transpose() : runLegacy('transpose', el);
+          return xlHandlers['paste_options'](el);
+        },
+      });
+    }),
+    'autosum': guard((el) => {
+      if (disabledRegistry().has('autosum')) { toast(t('xl.protect_guard'), 'err'); return; }
+      return openAutoSumDrop(el || ctx.activeAnchor || document.body, {
+        disabled: disabledRegistry(),
+        onPick: (func) => {
+          if (func === 'RUNNING') return ctx.autoSumRunning ? ctx.autoSumRunning() : runLegacy('autosum', el);
+          if (ctx.autoSumFunc) return ctx.autoSumFunc(func);
+          return runLegacy('autosum', el);
+        },
+      });
+    }),
+    /* V6.3 E2: slicer entry (insert / data tabs); guard mirrors AUTOFILTER backend bit. */
+    'slicer': guard((el) => {
+      if (ctx.mode === 'raw') { toast(t('xl.err_not_supported'), 'warn'); return; }
+      if (get().protected && !(allowBits() & PROTECT_BITS.AUTOFILTER)) {
+        toast(t('xl.protect_guard'), 'err'); return;
+      }
+      const st = get();
+      const c = (st.nr && st.nr.c0) || (st.active && st.active.c) || 1;
+      if ((st.slicers || []).some((s) => Number(s.col) === c) || (st.slicers || []).length >= Slicer.MAX_SLICERS) {
+        toast(t('xl.slicer_limit'), 'warn'); return;
+      }
+      return ctx.addSlicer ? ctx.addSlicer(c) : null;
+    }),
     'qat-custom': guard((el) => {
       const items = ctx.qatItems ? ctx.qatItems() : ['save', 'undo', 'redo'];
       const opts = [['save', 'xl.qat_save'], ['undo', 'xl.qat_undo'], ['redo', 'xl.qat_redo'], ['export', 'xl.qat_export']];
@@ -733,6 +787,15 @@ export function makeActions(ctx = {}) {
     root.querySelectorAll('[data-act]').forEach((el) => {
       if (!['BUTTON', 'INPUT', 'SELECT'].includes(el.tagName)) return;
       const act = el.dataset.act;
+      // D-63-04: QAT undo_history NEVER gets native disabled (U120 disabled<=1);
+      // empty history / protected state only use aria-disabled + .is-prot greying.
+      if (act === 'undo_history') {
+        const inert = disabled.size > 0 || (ctx.undoDepth ? ctx.undoDepth() === 0 : false);
+        el.disabled = false;
+        el.setAttribute('aria-disabled', inert ? 'true' : 'false');
+        el.classList.toggle('is-prot', inert);
+        return;
+      }
       const should = disabled.has(act);
       // QAT undo/redo also reflect empty history; never force-enable a disabled legacy button.
       if (el.dataset.xlLegacyDisabled === '1') return;
@@ -741,7 +804,19 @@ export function makeActions(ctx = {}) {
     });
   }
 
-  return { handlers: xlHandlers, xlHandlers, disabledRegistry, syncDisabled, markInline, dispatch, xlErrors };
+  const wpsDropdown = () => ({
+    paste: PASTE_DROP_ITEMS.map(([labelKey, icon, act]) => ({ act, labelKey, icon })),
+    autosum: AUTOSUM_DROP_ITEMS.map(([labelKey, icon, func]) => ({ act: 'autosum', func, labelKey, icon })),
+  });
+  const miniToolbar = () => ({ visible: isMiniToolbarVisible(), items: miniToolbarItems() });
+
+  return {
+    handlers: xlHandlers, xlHandlers, disabledRegistry, syncDisabled, markInline, dispatch, xlErrors,
+    wpsDropdown, miniToolbar,
+    openCellContextMenu, showMiniToolbar, closeMiniToolbar,
+    setMiniToolbarVisible, isMiniToolbarVisible, MINI_TOOLBAR_ACTS,
+    slicerCards: Slicer,
+  };
 }
 
 export { zoomPanel, formatSelectionSummary, visWidth, wrapRowHeight, hiddenSet, colLetter };

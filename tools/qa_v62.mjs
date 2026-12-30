@@ -132,6 +132,7 @@ const parseKeyObj = (startMark, endMark) => {
 const V54_KEYS = parseKeyObj('const V54_KEYS = ', '\nconst V61_KEYS = ');
 const V61_KEYS = parseKeyObj('const V61_KEYS = ', '\n\nlet proc = ');
 
+let cargoVer = '';
 let proc = null, main = null, d = null;
 const watchdog = setTimeout(() => {
   console.error('QA_V62 WATCHDOG TIMEOUT');
@@ -239,7 +240,7 @@ try {
     const depBlock = cargo.split(/^\[dependencies\]/m)[1]?.split(/^\[/m)[0] || '';
     const deps = (depBlock.match(/^[\w-]+\s*=/gm) || []).length;
     const noNode = !fs.existsSync(path.join(ROOT, 'ui/node_modules')) && !fs.existsSync(path.join(ROOT, 'package.json'));
-    const cargoVer = (cargo.match(/^version\s*=\s*"([^"]+)"/m) || [])[1];
+    cargoVer = (cargo.match(/^version\s*=\s*"([^"]+)"/m) || [])[1];
     const verOut = spawnSync(EXE, ['--version'], { encoding: 'utf8' }).stdout || '';
     const i18nJs = fs.readFileSync(path.join(ROOT, 'ui/js/i18n.js'), 'utf8');
     const xlFrag = fs.readFileSync(path.join(ROOT, 'ui/js/i18n_xl.js'), 'utf8');
@@ -262,10 +263,11 @@ try {
     const afterHash1 = crypto.createHash('sha256').update(fs.readFileSync(path.join(ROOT, 'ui/js/i18n.js'), 'utf8')).digest('hex');
     spawnSync(process.execPath, ['tools/i18n_flatten_v60.mjs'], { cwd: ROOT });
     const afterHash2 = crypto.createHash('sha256').update(fs.readFileSync(path.join(ROOT, 'ui/js/i18n.js'), 'utf8')).digest('hex');
-    check('U280 i18n zh/en symmetric + draw.html keys>=2 + flatten idempotent + zero new deps + 6.2.0 lock',
+    check('U280 i18n zh/en symmetric + draw.html keys>=2 + flatten idempotent + zero new deps + Cargo.toml version lock',
       missingI18n.length === 0 && htmlKeys.length > 100 && xlSym.diff.length === 0 && cdrSym.diff.length === 0
       && beforeHash === afterHash1 && afterHash1 === afterHash2
-      && deps === 16 && noNode && cargoVer === '6.2.0' && tconf.version === '6.2.0' && /6\.2\.0/.test(verOut),
+      && deps === 16 && noNode && !!cargoVer && cargoVer === tconf.version
+      && new RegExp(cargoVer.replace(/\./g, '\\.')).test(verOut),
       { keys: htmlKeys.length, missing: missingI18n.slice(0, 6), xlSym, cdrSym,
         flattenIdempotent: beforeHash === afterHash1 && afterHash1 === afterHash2,
         deps, noNode, cargoVer, tauriVer: tconf.version, verOut: verOut.trim() });
@@ -470,7 +472,7 @@ try {
         sheetTabs:dr.querySelectorAll('.v41-sheettab').length};})()`);
     check('U246 X-5 backstage 8 icons + statusbar range/zoom/summary + initial 1 sheet tab',
       chrome.bs.names.join(',') === 'info,new,open,save,print,export,close,options' && chrome.bs.svg === 8
-      && chrome.bs.ver === '6.2.0' && chrome.range.min === '10' && chrome.range.max === '400'
+      && chrome.bs.ver === cargoVer && chrome.range.min === '10' && chrome.range.max === '400'
       && chrome.summary && chrome.pct && chrome.statusSvg >= 3 && chrome.sheetTabs === 1, chrome);
     await main.ev(`(()=>{window.__editor.switchRibbonTab('file');return true;})()`);
     await shot(main, 'xl_wps_backstage.png');

@@ -29,8 +29,11 @@ import {
 } from './gridui.js';
 import { ACT_LABELS, RIBBON_TAB_ALL, getActiveRibbonTab, makeActions, wpsIconCount, wpsRibbon } from './xl/actions.js';
 import { visWidths, visWidth, visOffsets, wrapRowHeight, hiddenSet, nextVisibleRow, nextVisibleCol } from './xl/geom.js';
-import { applyCellExtras } from './xl/grid_v6.js';
-import { sparkContextMenu, openHideMenu } from './xl/modals.js';
+import { applyCellExtras, SPARK_THEMES } from './xl/grid_v6.js';
+import { sparkContextMenu, openHideMenu, openCellContextMenu, showMiniToolbar,
+  setMiniToolbarVisible } from './xl/modals.js';
+import * as Slicer from './xl/slicer.js';
+import { wpsIcon } from './xl/wps_icons.js';
 import { buildEditBar } from './xl/chrome.js';
 import { tableStyleOf } from './xl/tablestyle.js';
 import { bindBorderPaint, setBorderPaint, clampBorderWidth } from './xl/border_paint.js';
@@ -120,6 +123,11 @@ export async function openEditor() {
   let protectAllow = Number(meta.protect_allow) || 0x03;
   let protectHash = String(meta.protect_hash || '');
   let sparklines = Array.isArray(meta.sparklines) ? meta.sparklines.slice() : [];
+  let slicers = Array.isArray(meta.slicers) ? meta.slicers.slice() : [];
+  let miniToolbarVisible = true;
+  let pasteDropHook = () => doPaste(false);
+  let autosumDropHook = () => insertAutoSum();
+  let slicerCards = null;
   let autoSave = false;
   let qatItems = ['save', 'undo', 'redo'];
   let viewMode = 'normal';
@@ -282,6 +290,12 @@ export async function openEditor() {
   const formula = editBarCtx.formula;
   const undoBtn = h('button', { class: 'icon-btn', type: 'button', dataset: { act: 'undo', xlInline: '1', xlLegacyDisabled: '1' }, title: t('xl.qat_undo'), html: icon('undo', 16), onclick: () => doUndo() });
   const redoBtn = h('button', { class: 'icon-btn', type: 'button', dataset: { act: 'redo', xlInline: '1', xlLegacyDisabled: '1' }, title: t('xl.qat_redo'), html: icon('redo', 16), onclick: () => doRedo() });
+  // V6.3 E1: QAT undo▾ never gets native disabled (D-63-04 / U120 disabled<=1).
+  const undoHistoryBtn = h('button', {
+    class: 'icon-btn', type: 'button', dataset: { act: 'undo_history', xlInline: '1' },
+    title: t('xl.qat_undo_history'), 'aria-disabled': 'true',
+    onclick: (e) => xlActions?.xlHandlers['undo_history']?.(e.currentTarget),
+  }, '▾');
 
   /* formatting controls — original ids/data-act/onclick preserved, migrated into Ribbon groups */
   const colorInp = h('input', { type: 'color', class: 'ed-color', value: '#2dd4bf', title: t('editor.text_color') });
@@ -320,10 +334,10 @@ export async function openEditor() {
     freeze: edBtn('freeze', t('editor.freeze'), (e) => openFreezeMenu(e.currentTarget, { ...menuCtx(), cmd: 'editor_freeze' }), 'ed-btn ed-hasmenu'),
     split: edBtn('split', t('editor.split'), (e) => doSplit(e.currentTarget), 'ed-btn ed-hasmenu'),
     cf: edBtn('cf', t('editor.cf'), (e) => openCfMenu(e.currentTarget), 'ed-btn ed-hasmenu'),
-    autosum: edBtn('autosum', 'Σ', () => insertAutoSum(), 'ed-btn', t('editor.autosum') + ' (Alt+=)'),
+    autosum: edBtn('autosum', 'Σ', (e) => autosumDropHook(e.currentTarget), 'ed-btn', t('editor.autosum') + ' (Alt+=)'),
     copy: edBtn('copy', t('editor.copy'), () => doCopy(false)),
     cut: edBtn('cut', t('editor.cut'), () => doCopy(true)),
-    paste: edBtn('paste', t('editor.paste'), () => doPaste(false)),
+    paste: edBtn('paste', t('editor.paste'), (e) => pasteDropHook(e.currentTarget)),
     paste_values: edBtn('paste_values', t('editor.paste_values'), () => doPaste(true)),
     find: edBtn('find', t('editor.find'), () => toggleFind()),
     comment: edBtn('comment', t(ACT_LABELS.comment), () => doInsertComment(), 'ed-btn', t(ACT_LABELS.comment)),
@@ -388,11 +402,12 @@ export async function openEditor() {
   };
   syncQat();
   const ribbonCtx = {
-    mode: 'editor', controls, handlers, qat: [qatSaveBtn, undoBtn, redoBtn, qatExportBtn, qatCustomBtn],
+    mode: 'editor', controls, handlers,
+    qat: [qatSaveBtn, undoBtn, redoBtn, undoHistoryBtn, qatExportBtn, qatCustomBtn],
     autoSave, qatItems: () => qatItems.slice(), setQatItems: (items) => { qatItems = items.slice(); syncQat(); },
     onAutoSave: (on) => { autoSave = !!on; toast(t(on ? 'xl.status_auto_on' : 'xl.status_auto_off'), 'info'); },
     onSearch: (q) => { toggleFind(true); if (q) { findInp.value = q; runFind(); } },
-    onTabClick: (id) => { if (id === 'file') ribbonCtx.syncBackstage?.(); },
+    onTabClick: (id) => { if (id === 'file') ribbonCtx.syncBackstage?.(); syncSlicerEntry(); },
     onFill: async (vals, direction) => {
       const nr = normRange();
       const block = direction === 'row' ? [vals] : vals.map((v) => [v]);
@@ -402,6 +417,19 @@ export async function openEditor() {
   const ribbonWrap = buildRibbon(ribbonCtx);
   const ribbonTabs = ribbonWrap.querySelector('.editor-ribbon-tabs');
   const fmtbar = ribbonWrap.querySelector('.editor-ribbon');
+  // V6.3 E2: insert/data slicer entry placed as a direct child of .editor-ribbon
+  // (outside .v41-ribbon-group so the V6.2 U239 act-set anchor stays unchanged).
+  const slicerEntry = h('button', {
+    class: 'ed-btn xl-wps-mini v63-slicer-entry', type: 'button',
+    dataset: { act: 'slicer' }, title: t('xl.act_slicer'), hidden: true,
+  }, h('span', { class: 'xl-ico', html: wpsIcon('filter', { size: 16 }) }),
+    h('span', { class: 'xl-ico-label' }, t('xl.act_slicer')));
+  fmtbar.appendChild(slicerEntry);
+  const syncSlicerEntry = () => {
+    const tab = getActiveRibbonTab();
+    slicerEntry.hidden = !(tab === 'insert' || tab === 'data');
+  };
+  syncSlicerEntry();
 
   // Clicking any other toolbar button disarms the format painter first (U64).
   fmtbar.addEventListener('mousedown', (e) => {
@@ -486,6 +514,7 @@ export async function openEditor() {
       autoSave, qatItems, viewMode, zoom: editorZoom, printOpts, showComments,
       snapGrid, snapShape, calcManual, selectedChartId,
       tableFormats, borderPaint: borderPaintMode, borderWidth,
+      slicers, undoDepth: patchInfo.undo_depth,
     }),
     legacyHandlers: handlers,
     menuCtx,
@@ -535,6 +564,38 @@ export async function openEditor() {
     applyPasteMode: (mode) => applyPasteMode(mode),
     clearFilter: () => { const changed = filterState.clearFilters ? filterState.clearFilters() : null; if (changed !== undefined) applyFilterChange(); },
     sheetNav: (dir) => doSwitchSheet(sheetActive + dir),
+    /* V6.3 A lane ctx callbacks */
+    undoDepth: () => patchInfo.undo_depth,
+    undoHistory: () => call('editor_undo_history'),
+    jumpToHistory: async (idx) => {
+      const pt = await call('editor_jump_history', { idx: Number(idx) });
+      return await applyPatchResult(pt) ? pt : null;
+    },
+    pasteValues: () => doPaste(true),
+    pasteKeep: () => doPaste(false),
+    transpose: () => doTranspose(),
+    autoSumFunc: (fn) => applyAutoSumFunc(fn),
+    autoSumRunning: () => applyAutoSumRunning(),
+    addSlicer: (col) => doAddSlicer(col),
+    isMiniToolbarVisible: () => miniToolbarVisible,
+    setMiniToolbarVisible: (on) => setMiniToolbar(on),
+    dispatchAct: (act, el) => dispatchMiniAct(act, el),
+  });
+  pasteDropHook = (el) => xlActions.xlHandlers['paste']?.(el || controls.paste);
+  autosumDropHook = (el) => xlActions.xlHandlers['autosum']?.(el || controls.autosum);
+  slicerCards = Slicer.mount({
+    host: gridEl,
+    rowsData: () => rowsData,
+    filterState: () => filterState,
+    onSelect: (id, selected) => doSelectSlicer(id, selected),
+    onRemove: (id) => doRemoveSlicer(id),
+    position: (card, index) => {
+      const l = 12 + (index % 3) * 218, tp = 12 + Math.floor(index / 3) * 196;
+      const maxL = Math.max(2, gridEl.clientWidth - (card.offsetWidth || 190) - 4);
+      const maxT = Math.max(2, gridEl.clientHeight - (card.offsetHeight || 180) - 4);
+      card.style.left = Math.round(Math.min(l, maxL)) + 'px';
+      card.style.top = Math.round(Math.min(tp, maxT)) + 'px';
+    },
   });
   drawer.addEventListener('click', xlActions.dispatch);
   xlActions.syncDisabled(drawer);
@@ -584,7 +645,7 @@ export async function openEditor() {
         document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up);
       });
       rz.addEventListener('dblclick', (e) => { e.stopPropagation(); patchCall('editor_autofit_col', { col: i + 1 }); });
-      attachFilterButton(cell, i + 1, { rowsData, filterState, onChange: applyFilterChange });
+      attachFilterButton(cell, i + 1, { rowsData, filterState, onChange: () => applyFilterChange(true) });
       cell.appendChild(rz);
       headEl.appendChild(cell);
     });
@@ -635,6 +696,7 @@ export async function openEditor() {
       if (pg.protect_allow !== undefined) protectAllow = Number(pg.protect_allow) || 0x03;
       if (pg.protect_hash !== undefined) protectHash = String(pg.protect_hash || '');
       if (Array.isArray(pg.sparklines)) sparklines = pg.sparklines.slice();
+      if (Array.isArray(pg.slicers)) slicers = pg.slicers.slice();
       statusCtx?.syncLock?.(protectedSheet);
       xlActions?.syncDisabled?.(drawer);
       dataVer++;
@@ -749,6 +811,8 @@ export async function openEditor() {
       pivotState = { active: false, spec: null, stale: false, result: null, fingerprint: '' };
     }
     rebuildRowOffsets();
+    Slicer.syncSlicerFilterState(slicers, filterState, rowsData);
+    slicerCards?.sync(slicers);
     filterState.recompute(rowsData);
     syncFilterStatus();
     clampSelection();
@@ -760,7 +824,8 @@ export async function openEditor() {
       ? t('editor.filter_status', { shown: filterState.visibleRows.length, total })
       : '';
   }
-  function applyFilterChange() {
+  function applyFilterChange(fromAutoFilter = false) {
+    if (fromAutoFilter && slicers.length) reverseSyncSlicerFromFilters();
     filterState.recompute(rowsData);
     syncFilterStatus();
     paintHead();
@@ -927,6 +992,15 @@ export async function openEditor() {
           cell.appendChild(h('span', { class: 'eg-cf-icon', style: { color: cf.iconColor || '#16A34A' } }, cf.icon));
         }
       }
+      // V6.3 X-1 (D-63-01): cell right-click opens the context menu via openPopover and
+      // independently floats the 13-icon mini toolbar above it on #layers.
+      cell.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        select(row.r, c); // WPS selects the right-clicked cell before showing the menu
+        const disabled = xlActions ? xlActions.disabledRegistry() : new Set();
+        const menuEl = openCellContextMenu(cell, { disabled, dispatchAct: dispatchMiniAct });
+        showMiniToolbar(e.clientX, e.clientY, { menuEl, disabled, dispatchAct: dispatchMiniAct });
+      });
       const hasSpark = applyCellExtras(cell, {
         r: row.r, c, display: displayTxt, raw: rawCell, style: st,
         showFormulas, sparklines, rowsData,
@@ -1039,9 +1113,20 @@ export async function openEditor() {
     const n = traceState.refs.length, m = traceState.dependents.length;
     toast(foundRefs.length ? `${n || m ? t('editor.trace_hits', { n, m }) : t('editor.trace_none')} · ${foundRefs.length}` : (n || m ? t('editor.trace_hits', { n, m }) : t('editor.trace_none')), n || m || foundRefs.length ? 'info' : 'warn');
   }
+  /** Read OS clipboard with a short timeout; WebView2 permission prompts otherwise hang paste. */
+  async function readClipboardText() {
+    if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') return '';
+    try {
+      return await Promise.race([
+        navigator.clipboard.readText(),
+        new Promise((r) => setTimeout(() => r(''), 250)),
+      ]) || '';
+    } catch (e) { return ''; }
+  }
   async function doTranspose() {
-    let sys = '';
-    try { sys = await navigator.clipboard.readText(); } catch (e) { sys = ''; }
+    // Prefer the drawer's own clipboard when an internal copy exists (BUG-V63-1 / U281):
+    // OS clipboard may be blocked or hold stale data in isolated WebView2 sessions.
+    const sys = clip && clip.tsv ? '' : await readClipboardText();
     const internal = !!clip && (!sys || norm(sys) === norm(clip.tsv));
     const tsv = sys || (clip ? clip.tsv : '');
     if (!tsv) { toast(t('editor.clip_empty'), 'warn'); return; }
@@ -1254,6 +1339,7 @@ export async function openEditor() {
     if (pt.protect_allow !== undefined) protectAllow = Number(pt.protect_allow) || 0x03;
     if (pt.protect_hash !== undefined) protectHash = String(pt.protect_hash || '');
     if (Array.isArray(pt.sparklines)) sparklines = pt.sparklines.slice();
+    if (Array.isArray(pt.slicers)) slicers = pt.slicers.slice();
     if (pt.hidden) adoptHidden(pt.hidden);
     if (Array.isArray(pt.table_formats)) {
       tableFormats = pt.table_formats.map((tf) => ({ range: (tf.range || []).map(Number), style: Number(tf.style) }));
@@ -1261,6 +1347,10 @@ export async function openEditor() {
     statusCtx?.syncLock?.(protectedSheet);
     xlActions?.syncDisabled?.(drawer);
     await reload();
+    Slicer.syncSlicerFilterState(slicers, filterState, rowsData);
+    filterState.recompute(rowsData);
+    syncFilterStatus();
+    slicerCards?.sync(slicers);
     paintWindow();
     paintBadge();
     return true;
@@ -1358,6 +1448,119 @@ export async function openEditor() {
     const formulaText = `=SUM(${cellRef(start, c)}:${cellRef(end, c)})`;
     await patchCall('editor_set', { row: r, col: c, text: formulaText });
     formula.value = formulaText;
+  }
+
+  /* ---- V6.3 X-1 AutoSum dropdown helpers (reuse editor_set / editor_set_range) ---- */
+  function autoSumRange() {
+    const nr = normRange();
+    const r = active.r, c = active.c;
+    let end = r - 1, start = end;
+    while (start >= 1) {
+      const v = String(cellOf(start, c) ?? '').replace(/,/g, '').trim();
+      if (v === '' || !Number.isFinite(Number(v))) break;
+      start--;
+    }
+    start += 1;
+    if (end >= start && start >= 1) return [start, c, end, c];
+    let endC = c - 1, startC = endC;
+    while (startC >= 1) {
+      const v = String(cellOf(r, startC) ?? '').replace(/,/g, '').trim();
+      if (v === '' || !Number.isFinite(Number(v))) break;
+      startC--;
+    }
+    startC += 1;
+    if (endC >= startC && startC >= 1) return [r, startC, r, endC];
+    if (nr.r0 !== nr.r1 || nr.c0 !== nr.c1) return [nr.r0, nr.c0, nr.r1, nr.c1];
+    if (r > 1) return [1, c, r - 1, c];
+    const safeC = Math.min(Math.max(1, c + 1), Math.max(1, cols.length));
+    return [1, safeC, 1, safeC];
+  }
+  async function applyAutoSumFunc(fn) {
+    const [r0, c0, r1, c1] = autoSumRange();
+    const text = `=${fn}(${cellRef(r0, c0)}:${cellRef(r1, c1)})`;
+    await patchCall('editor_set', { row: active.r, col: active.c, text });
+    formula.value = text;
+  }
+  async function applyAutoSumRunning() {
+    const nr = normRange();
+    const [r0, c0] = autoSumRange();
+    const baseRef = cellRef(r0, c0);
+    const rStart = nr.r0 === nr.r1 ? active.r : nr.r0;
+    const rEnd = nr.r0 === nr.r1 ? active.r : nr.r1;
+    const cStart = nr.c0 === nr.c1 ? active.c : nr.c0;
+    const cEnd = nr.c0 === nr.c1 ? active.c : nr.c1;
+    const block = [];
+    for (let r = rStart; r <= rEnd; r++) {
+      const row = [];
+      for (let c = cStart; c <= cEnd; c++) row.push(`=SUM(${baseRef}:${cellRef(r, c)})`);
+      block.push(row);
+    }
+    await patchCall('editor_set_range', { row: rStart, col: cStart, block });
+  }
+
+  function ribbonAnchorFor(act, fallback) {
+    for (const n of drawer.querySelectorAll(`.editor-ribbon [data-act="${act}"]`)) {
+      if (!n.hidden && !n.closest('[hidden]')) return n;
+    }
+    return fallback;
+  }
+  function dispatchMiniAct(act, el) {
+    const anchor = controls[act] || ribbonAnchorFor(act, el);
+    const fn = xlActions && xlActions.xlHandlers && xlActions.xlHandlers[act];
+    if (fn) { fn(anchor); return; }
+    const legacy = handlers[act];
+    if (legacy) { legacy(anchor); return; }
+    xlActions?.xlErrors?.push('[xl] missing handler: ' + act);
+  }
+  function setMiniToolbar(on) {
+    miniToolbarVisible = !!on;
+    setMiniToolbarVisible(miniToolbarVisible);
+  }
+
+  /* ---- V6.3 E2: slicer card sync with filterState (D-63-08) ---- */
+  function syncSlicerCards() {
+    Slicer.syncSlicerFilterState(slicers, filterState, rowsData);
+    slicerCards?.sync(slicers);
+    applyFilterChange();
+  }
+  async function doAddSlicer(col) {
+    const c = Number(col);
+    if (!c || c < 1 || c > cols.length) { toast(t('xl.slicer_limit'), 'warn'); return false; }
+    if (slicers.length >= Slicer.MAX_SLICERS || slicers.some((s) => Number(s.col) === c)) {
+      toast(t('xl.slicer_limit'), 'warn'); return false;
+    }
+    const pt = await callPatch('editor_slicer_add', { col: c, title: null });
+    if (!pt) return false;
+    slicers = Array.isArray(pt.slicers) ? pt.slicers.slice() : slicers;
+    syncSlicerCards();
+    toast(t('xl.slicer_created'), 'ok');
+    return true;
+  }
+  async function doRemoveSlicer(id) {
+    const pt = await callPatch('editor_slicer_remove', { id: String(id) });
+    if (!pt) return false;
+    slicers = Array.isArray(pt.slicers) ? pt.slicers.slice() : slicers;
+    syncSlicerCards();
+    toast(t('xl.slicer_removed'), 'ok');
+    return true;
+  }
+  async function doSelectSlicer(id, selected) {
+    const pt = await callPatch('editor_slicer_select', { id: String(id), selected: (selected || []).map(String) });
+    if (!pt) return false;
+    slicers = Array.isArray(pt.slicers) ? pt.slicers.slice() : slicers;
+    syncSlicerCards();
+    return true;
+  }
+  /** Auto-filter menu edits on a slicer column are written back to `editor_slicer_select`. */
+  function reverseSyncSlicerFromFilters() {
+    for (const sp of slicers.slice()) {
+      const rule = filterState.filters.get(Number(sp.col));
+      const want = rule && rule.mode === 'values' ? Array.from(rule.values || []) : [];
+      const have = (sp.selected || []).slice();
+      if (want.length !== have.length || want.some((v) => !have.includes(v))) {
+        void doSelectSlicer(sp.id, want);
+      }
+    }
   }
 
   function toggleStyle(key) { applyStyle({ [key]: !activeStyle()[key] }); }
@@ -1495,7 +1698,7 @@ export async function openEditor() {
       for (const row of rowsData) values.add(String(row.cells[col - 1] ?? ''));
       filterState.filters.set(col, { mode: 'values', values, emptyIncluded: values.has(''), op: 'eq', v1: '', v2: '', search: '' });
     }
-    applyFilterChange();
+    applyFilterChange(true);
     toast(filterState.filters.has(col) ? '已启用列筛选' : '已清除列筛选', 'info');
   }
   async function insertCurrentDate() {
@@ -1813,8 +2016,7 @@ export async function openEditor() {
       paintWindow(); paintSelection(); gridEl.focus();
       return;
     }
-    let sys = '';
-    try { sys = await navigator.clipboard.readText(); } catch (e) { sys = ''; }
+    const sys = clip && clip.tsv ? '' : await readClipboardText();
     const { internal, tsv } = pasteSource(mode, sys);
     if (!tsv) { toast(t('editor.clip_empty'), 'warn'); return; }
     const block = norm(tsv).split('\n').map((ln) => ln.split('\t'));
@@ -2505,6 +2707,7 @@ export async function openEditor() {
   paintBadge();
   paintWindow();
   paintSheetBar();
+  syncSlicerCards();
   gridEl.focus();
   window.__editor = {
     get state() { return { total, cols, rowsData, sel, active, patchInfo, validations }; },
@@ -2538,7 +2741,7 @@ export async function openEditor() {
     setTrace: (on) => { if (on) { if (!traceState.active) toggleTrace(); } else clearTrace(); },
     get transposeAvailable() { return !!clip && !!clip.tsv; },
     get shortcutTable() { return EXCEL_SHORTCUT_GROUPS.flatMap((g) => g.items.map((it) => ({ keys: it.keys, labelKey: it.labelKey, category: g.labelKey }))); },
-    switchRibbonTab: (id) => switchRibbonTab(id, drawer),
+    switchRibbonTab: (id) => { switchRibbonTab(id, drawer); syncSlicerEntry(); },
     setZoom: setEditorZoom,
     zoomAt: (z, anchorX, anchorY) => editorZoomAt(z, anchorX, anchorY),
     zoomFit: () => xlActions?.xlHandlers['zoom_fit']?.(),
@@ -2645,7 +2848,13 @@ export async function openEditor() {
       r: args.r ?? 1, c: args.c ?? 1, range: args.range || 'A1:A5',
       kind: args.kind || 'line', color: args.color || '#107C41', markers: args.markers ?? false,
       ...(args.opts || args.show_axes !== undefined || args.high_low !== undefined
-        ? { opts: { show_axes: !!(args.opts?.show_axes ?? args.show_axes), high_low: !!(args.opts?.high_low ?? args.high_low) } }
+        || args.axis_label !== undefined || args.theme !== undefined
+        ? { opts: {
+          show_axes: !!(args.opts?.show_axes ?? args.show_axes),
+          high_low: !!(args.opts?.high_low ?? args.high_low),
+          axis_label: args.opts?.axis_label ?? args.axis_label,
+          theme: args.opts?.theme ?? args.theme,
+        } }
         : {}),
     }),
     sparkRemove: (id) => callPatch('editor_spark_remove', { id: Number(id) }),
@@ -2680,5 +2889,29 @@ export async function openEditor() {
         return false;
       }
     },
+    // V6.3 A lane additive debug hooks (X-1 / E1 / E2 / E3)
+    wpsDropdown: () => xlActions.wpsDropdown(),
+    miniToolbar: () => xlActions.miniToolbar(),
+    setMiniToolbarVisible: (on) => setMiniToolbar(on),
+    undoHistory: async () => {
+      try {
+        const list = await call('editor_undo_history');
+        return (Array.isArray(list) ? list : []).map((e) => ({
+          idx: e.idx, label: t(e.label || 'xl.hist_generic'), icon: e.icon || 'settings',
+        }));
+      } catch (e) { return []; }
+    },
+    jumpToHistory: async (idx) => {
+      try {
+        const pt = await call('editor_jump_history', { idx: Number(idx) });
+        await applyPatchResult(pt);
+        return pt;
+      } catch (e) { toast(A.errText(e), 'err'); return null; }
+    },
+    slicers: () => slicers.map((s) => ({ ...s, selected: (s.selected || []).slice() })),
+    addSlicer: (col) => doAddSlicer(Number(col)),
+    removeSlicer: (id) => doRemoveSlicer(String(id)),
+    setSlicerSelection: (id, values) => doSelectSlicer(String(id), Array.isArray(values) ? values.map(String) : []),
+    sparkThemes: () => Object.keys(SPARK_THEMES),
   };
 }

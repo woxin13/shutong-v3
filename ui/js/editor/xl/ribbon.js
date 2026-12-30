@@ -36,7 +36,7 @@ export const ACT_LABELS = {
   autosum: 'editor.autosum', fill_down: 'editor.fill_down', fill_right: 'editor.fill_right',
   series: 'editor.fill_series', clear: 'xl.act_clear', dedup: 'xl.act_dedup',
   sort_asc: 'editor.sort_asc', sort_desc: 'editor.sort_desc', sort_multi: 'xl.d7_sort_multi',
-  filter: 'editor.filter', clear_filter: 'xl.act_clear_filter', copy_visible_rows: 'xl.d7_copy_visible_rows',
+  filter: 'editor.filter', slicer: 'xl.act_slicer', clear_filter: 'xl.act_clear_filter', copy_visible_rows: 'xl.d7_copy_visible_rows',
   find: 'editor.find', find_all: 'editor.find_all', replace: 'xl.act_replace', goto: 'editor.goto',
   freeze: 'editor.freeze', freeze_quick: 'editor.freeze_quick', split: 'editor.split',
   grid: 'editor.grid_lines', zoom_in: 'editor.zoom_in', zoom_out: 'editor.zoom_out',

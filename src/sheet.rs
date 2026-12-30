@@ -3,6 +3,7 @@
 
 use crate::error::{AppError, AppResult};
 use crate::model::*;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
@@ -50,7 +51,7 @@ impl Default for Cell {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Snapshot {
     pub cols: Vec<String>,
     pub rows: usize,
@@ -79,12 +80,31 @@ pub struct Snapshot {
     /// V6.1 E1 / E2: hidden dimensions and table-style bands restored on undo/redo.
     pub hidden: HiddenDims,
     pub table_formats: Vec<TableFormat>,
+    /// V6.3 E2: slicer cards restored on undo/redo.
+    pub slicers: Vec<SlicerSpec>,
 }
 
-#[derive(Debug, Clone)]
+/// V6.3 E1: session-only undo record. `before`/`after` are skipped by serde so `Hist`
+/// never leaks full snapshots into `.stproj`; only the history description is serializable.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Hist {
+    #[serde(skip)]
     pub before: Snapshot,
+    #[serde(skip)]
     pub after: Snapshot,
+    /// i18n key such as `xl.hist_set`; empty falls back to `xl.hist_generic`.
+    #[serde(default)]
+    pub label: String,
+    /// One of the 82 `WPS_ICONS` keys; empty falls back to `"settings"`.
+    #[serde(default)]
+    pub icon: String,
+}
+
+impl Hist {
+    /// Build a labelled history record (used by `finish_core` and `tag_history`).
+    pub fn tagged(before: Snapshot, after: Snapshot, label: &str, icon: &str) -> Self {
+        Self { before, after, label: label.to_string(), icon: icon.to_string() }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -132,6 +152,8 @@ pub struct SheetModel {
     pub hidden: HiddenDims,
     /// V6.1 E2: table-style bands (0-based inclusive rects).
     pub table_formats: Vec<TableFormat>,
+    /// V6.3 E2: slicer cards bound to columns (session + `.stproj`, in undo/redo).
+    pub slicers: Vec<SlicerSpec>,
 }
 
 const MAX_UNDO: usize = 200;
@@ -432,6 +454,7 @@ impl SheetModel {
             sparklines: Vec::new(),
             hidden: HiddenDims::default(),
             table_formats: Vec::new(),
+            slicers: Vec::new(),
         }
     }
 
@@ -476,6 +499,7 @@ impl SheetModel {
             sparklines: Vec::new(),
             hidden: HiddenDims::default(),
             table_formats: Vec::new(),
+            slicers: Vec::new(),
         };
         for (r, row) in rows.iter().enumerate() {
             for c in 0..n_cols {
@@ -580,6 +604,7 @@ impl SheetModel {
             charts: self.charts.clone(),
             hidden: self.hidden.clone(),
             table_formats: self.table_formats.clone(),
+            slicers: self.slicers.clone(),
         }
     }
 
@@ -607,6 +632,7 @@ impl SheetModel {
         self.charts = s.charts.clone();
         self.hidden = s.hidden.clone();
         self.table_formats = s.table_formats.clone();
+        self.slicers = s.slicers.clone();
     }
 
     pub fn meta(&self, col_w: Vec<f64>, row_h: f64) -> EditorMeta {
@@ -647,6 +673,7 @@ impl SheetModel {
             sparklines: self.sparklines.clone(),
             hidden: self.hidden.clone(),
             table_formats: self.table_formats.clone(),
+            slicers: self.slicers.clone(),
         }
     }
 
@@ -693,6 +720,7 @@ impl SheetModel {
             sparklines: self.sparklines.clone(),
             hidden: self.hidden.clone(),
             table_formats: self.table_formats.clone(),
+            slicers: self.slicers.clone(),
         }
     }
 
@@ -753,6 +781,8 @@ impl SheetModel {
             sparklines: self.sparklines.clone(),
             hidden: self.hidden.clone(),
             table_formats: self.table_formats.clone(),
+            slicers: self.slicers.clone(),
+            history: Vec::new(),
         }
     }
 
@@ -786,6 +816,8 @@ impl SheetModel {
             sparklines: self.sparklines.clone(),
             hidden: self.hidden.clone(),
             table_formats: self.table_formats.clone(),
+            slicers: self.slicers.clone(),
+            history: Vec::new(),
         }
     }
 
@@ -806,7 +838,7 @@ impl SheetModel {
         self.n_edits = before.n_edits + 1;
         let after = self.snapshot();
         let changed = self.diff_changes(&before, &after);
-        self.undo.push(Hist { before, after });
+        self.undo.push(Hist::tagged(before, after, "xl.hist_generic", "settings"));
         if self.undo.len() > MAX_UNDO {
             self.undo.remove(0);
         }
@@ -2157,6 +2189,16 @@ impl SheetModel {
         if !is_hex_color(col) {
             return Err(AppError::validation("迷你图颜色无效（应为 #RRGGBB）"));
         }
+        let o = opts.unwrap_or_default();
+        let axis = o.axis_label.unwrap_or_else(|| "none".into());
+        if !matches!(axis.as_str(), "" | "none" | "minmax" | "firstlast") {
+            return Err(AppError::validation("迷你图坐标轴标签非法"));
+        }
+        let axis_label = if axis.is_empty() { "none".to_string() } else { axis };
+        let theme = o.theme.unwrap_or_default();
+        if !matches!(theme.as_str(), "" | "blue" | "green" | "orange" | "red" | "gray" | "gradient") {
+            return Err(AppError::validation("迷你图主题非法"));
+        }
         let bad_range = || AppError::validation("迷你图数据范围无效（仅支持本表单行或单列，如 B2:B13）");
         let (sheet, (r0, c0), Some((r1, c1))) = parse_named_ref(range.trim()).ok_or_else(bad_range)? else {
             return Err(bad_range());
@@ -2187,11 +2229,10 @@ impl SheetModel {
             format!("{}:{}", cell_name(r0, c0), cell_name(r1, c1))
         };
         let id = self.sparklines.iter().map(|s| s.id).max().unwrap_or(0) + 1;
-        let o = opts.unwrap_or_default();
         let before = self.snapshot();
         self.sparklines.push(SheetSpark {
             id, r, c, range: canonical, kind: k.to_string(), color: col.to_string(), markers,
-            show_axes: o.show_axes, high_low: o.high_low,
+            show_axes: o.show_axes, high_low: o.high_low, axis_label, theme,
         });
         Ok(self.finish(before, cell_name(pr, pc), false))
     }
@@ -2410,6 +2451,114 @@ impl SheetModel {
             return p;
         }
         self.patch_ok(String::new(), false)
+    }
+
+    /// V6.3 E1: jump to a 1-based undo stack position without pushing a new `Hist`.
+    /// Tail histories are moved into `redo` in their original order so consecutive
+    /// `redo()` calls walk forward to the latest state (D-63-05).
+    pub fn jump_history(&mut self, idx: u32) -> AppResult<EditorPatch> {
+        let n = self.undo.len();
+        if idx == 0 || idx as usize > n {
+            return Err(AppError::validation("历史索引越界"));
+        }
+        let pos = idx as usize - 1;
+        let cur = self.snapshot();
+        let target = self.undo[pos].before.clone();
+        // Keep `redo.top()` as the earliest undone step (`undo[pos]`) so that consecutive
+        // `editor_redo()` calls advance one state at a time up to the latest `Hist.after`,
+        // preserving the standard `editor_undo`/`editor_redo` stack contract.
+        let tail: Vec<Hist> = self.undo.split_off(pos);
+        for h in tail.into_iter().rev() {
+            self.redo.push(h);
+        }
+        let mut patch = self.restore_and_mark(cur, target);
+        self.protect_transition_undo = (self.protect_allow & PROTECT_ALLOW_PROTECT_UNDO) != 0;
+        patch.undo_depth = self.undo.len();
+        patch.redo_depth = self.redo.len();
+        patch.n_edits = self.n_edits;
+        Ok(patch)
+    }
+
+    /// V6.3 E2: distinct display values of a 1-based column (stable first-seen order).
+    pub fn slicer_unique_values(&self, col: usize) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        if col == 0 || col > self.n_cols() { return out; }
+        for r in 0..self.rows {
+            let v = self.styled_display(r, col - 1);
+            if !out.contains(&v) { out.push(v); }
+        }
+        out
+    }
+
+    fn next_slicer_id(&self) -> String {
+        for k in 1..=8 {
+            let id = format!("sl_{}", k);
+            if !self.slicers.iter().any(|s| s.id == id) { return id; }
+        }
+        let mut k = self.slicers.len() + 1;
+        loop {
+            let id = format!("sl_{}", k);
+            if !self.slicers.iter().any(|s| s.id == id) { return id; }
+            k += 1;
+        }
+    }
+
+    /// V6.3 E2: create one slicer card (one undo step). Limits: ≤8 cards, ≤200 unique values.
+    pub fn slicer_add(&mut self, col: usize, title: Option<String>) -> AppResult<EditorPatch> {
+        if col == 0 || col > self.n_cols() {
+            return Err(AppError::validation("切片器列号越界"));
+        }
+        let title = title.unwrap_or_else(|| self.cols[col - 1].clone());
+        let title = title.trim().to_string();
+        if title.is_empty() {
+            return Err(AppError::validation("切片器标题不能为空"));
+        }
+        if self.slicers.len() >= 8 {
+            return Err(AppError::validation("切片器数量超过上限 8"));
+        }
+        if self.slicers.iter().any(|s| s.col == col) {
+            return Err(AppError::validation("该列已存在切片器"));
+        }
+        let all = self.slicer_unique_values(col);
+        if all.len() > 200 {
+            return Err(AppError::validation("切片器唯一值超过上限 200"));
+        }
+        let before = self.snapshot();
+        self.slicers.push(SlicerSpec {
+            id: self.next_slicer_id(),
+            col,
+            title,
+            selected: all,
+        });
+        Ok(self.finish(before, String::new(), false))
+    }
+
+    /// V6.3 E2: remove one slicer card by id (one undo step).
+    pub fn slicer_remove(&mut self, id: &str) -> AppResult<EditorPatch> {
+        let pos = self.slicers.iter().position(|s| s.id == id)
+            .ok_or_else(|| AppError::validation("切片器不存在"))?;
+        let before = self.snapshot();
+        self.slicers.remove(pos);
+        Ok(self.finish(before, String::new(), false))
+    }
+
+    /// V6.3 E2: update the selected values of one slicer (one undo step).
+    /// Empty `selected` is equivalent to all values of the column.
+    pub fn slicer_select(&mut self, id: &str, selected: Vec<String>) -> AppResult<EditorPatch> {
+        let pos = self.slicers.iter().position(|s| s.id == id)
+            .ok_or_else(|| AppError::validation("切片器不存在"))?;
+        let col = self.slicers[pos].col;
+        let all = self.slicer_unique_values(col);
+        let mut clean: Vec<String> = Vec::new();
+        for v in selected {
+            if !all.contains(&v) {
+                return Err(AppError::validation("切片器选中值不属于该列"));
+            }
+            if !clean.contains(&v) { clean.push(v); }
+        }
+        let before = self.snapshot();
+        self.slicers[pos].selected = clean;
+        Ok(self.finish(before, String::new(), false))
     }
 
     /// Re-evaluate all formula cells on the sheet (single-sheet context).

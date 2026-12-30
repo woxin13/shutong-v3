@@ -192,6 +192,7 @@ export const ACT_ICON = {
   sort_desc: ['sort_desc', 'var(--wps-green)'],
   sort_multi: ['sort_multi', 'var(--wps-green)'],
   filter: ['filter', 'var(--wps-green)'],
+  slicer: ['filter', 'var(--wps-green)'],
   clear_filter: ['filter', 'var(--wps-red)'],
   find: ['find', 'var(--wps-blue)'],
   find_all: ['find', 'var(--wps-blue)'],

@@ -113,6 +113,9 @@ export function menuSpecs(ctx) {
       { key: 'cdr.mi_mirror_v', run: () => ctx.mirrorSelection('v') },
       { key: 'cdr.mi_align', run: () => ctx.switchDocker('align') },
       { sep: true },
+      { key: 'cdr.mi_callout_sub', sub: 'callout' },
+      { key: 'cdr.mi_fill_dialog', run: () => ctx.openFillDialog() },
+      { sep: true },
       { key: 'cdr.mi_transform', run: () => ctx.switchDocker('transform') },
     ],
     effects: [
@@ -313,7 +316,7 @@ export function mount(ctx) {
   // Property bar state-specific buttons
   const bind = (sel, fn) => { const el = q(sel); if (el) el.addEventListener('click', fn); };
   bind('#cdr-prop-outline', () => ctx.openOutlinePen());
-  bind('#cdr-prop-fill', () => ctx.switchDocker('style'));
+  bind('#cdr-prop-fill', () => ctx.openFillDialog());
   bind('#cdr-prop-copyprops', () => ctx.openCopyProps());
   bind('#cdr-multi-copyprops', () => ctx.openCopyProps());
   bind('#cdr-prop-align', () => ctx.switchDocker('align'));
