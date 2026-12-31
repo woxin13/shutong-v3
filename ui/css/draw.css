@@ -437,3 +437,75 @@ body.cdr .cdr-callout-btn:hover { background: var(--cdr-btn-hover); border-color
 .v63-os-prefix { flex: 0 0 auto; color: var(--accent-teal); font: 10px/1 var(--font-ui); }
 .v63-os-tag { flex: 0 0 auto; padding: 0 3px; border: 1px solid var(--stroke-2); border-radius: 2px; font: 9px/1.4 var(--font-ui); color: var(--text-3); }
 .v63-os-tree .v62-style-actions .draw-sel { flex: 1; min-width: 72px; height: 22px; padding: 2px 4px; border: 1px solid var(--stroke-2); border-radius: 2px; background: var(--bg-elev-1); color: var(--text-1); font: 11px var(--font-ui); }
+
+/* ================= V6.4 D1/D3: imposition print preview & callout avoid radius ================= */
+#draw-print-output { display: none; }
+#v64-callout-avoid { border-radius: 2px; backdrop-filter: none; -webkit-backdrop-filter: none; }
+#v64-print-preview {
+  position: fixed; z-index: 120; right: 12px; top: 40px;
+  width: min(980px, calc(100vw - 24px)); max-height: calc(100vh - 72px); overflow: auto;
+  padding: 10px; background: #1e293b; color: #e2e8f0;
+  border: 1px solid #334155; border-radius: 2px; box-shadow: 0 16px 40px rgba(0, 0, 0, .42);
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+#v64-print-preview[hidden] { display: none; }
+.v64-pp-head { display: flex; align-items: center; gap: 6px; padding-bottom: 6px; border-bottom: 1px solid #334155; font: 600 12.5px var(--font-ui); }
+.v64-pp-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; padding: 7px 0; }
+.v64-pp-bar .draw-label { font: 11px var(--font-ui); color: #cbd5e1; }
+.v64-pp-bar .draw-sel, .v64-pp-bar .draw-text, .v64-pp-bar .draw-num {
+  height: 23px; padding: 2px 4px; border: 1px solid #475569; border-radius: 2px;
+  background: #0f172a; color: #f8fafc; font: 11px var(--font-ui); backdrop-filter: none;
+}
+.v64-pp-bar .draw-sel { min-width: 88px; }
+.v64-pp-bar .draw-text { width: 108px; }
+.v64-pp-bar .draw-num { width: 56px; }
+.v64-pp-info { font: 11px var(--font-ui); color: #94a3b8; }
+.v64-print-grid {
+  display: grid; gap: 6px; grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr));
+  justify-content: start; padding-top: 6px; border-top: 1px solid #334155;
+}
+.v64-print-tile {
+  position: relative; width: 218px; height: 156px; overflow: hidden;
+  background: #ffffff; color: #0f172a; border: 1px solid #475569;
+  border-radius: 2px; backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+.v64-print-tile > .v64-print-page {
+  width: 480px; transform-origin: top left; transform: scale(var(--tile-scale, 0.45));
+}
+.v64-print-page {
+  width: 480px; box-sizing: border-box; padding: 8px;
+  background: #ffffff; color: #0f172a; border-radius: 2px; backdrop-filter: none;
+  font: 11px/1.35 var(--font-ui);
+}
+.v64-print-page-head {
+  padding-bottom: 4px; margin-bottom: 6px; border-bottom: 1px solid #cbd5e1;
+  font: 600 11px/1.3 var(--font-ui); color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.v64-print-page-view { width: 100%; overflow: hidden; border: 1px solid #e2e8f0; border-radius: 2px; background: #ffffff; }
+.v64-print-page-img { display: block; width: 100%; height: auto; transform: scale(var(--page-scale, 1)); transform-origin: top left; }
+.v64-print-table { margin-top: 6px; }
+.v64-print-table-title { font: 600 10px/1.3 var(--font-ui); color: #475569; margin-bottom: 2px; }
+.v64-print-tbl { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.v64-print-tbl th, .v64-print-tbl td {
+  padding: 2px 4px; border: 1px solid #cbd5e1; border-radius: 0;
+  font: 10px/1.25 var(--font-ui); text-align: left; overflow: hidden; word-break: break-all;
+}
+.v64-print-tbl th { background: #e2e8f0; font-weight: 600; }
+.v64-print-tbl .v64-print-rowno { width: 28px; color: #475569; }
+.v64-print-tbl .is-head { background: #dbeafe; }
+@media print {
+  body > *:not(#draw-print-output) { display: none !important; }
+  #draw-print-output {
+    display: block !important; position: static !important; width: 100% !important;
+    margin: 0 !important; padding: 0 !important; background: #ffffff !important;
+    backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+  }
+  #draw-print-output .v64-print-page {
+    width: 100% !important; max-width: none !important; transform: none !important;
+    page-break-after: always; break-after: page; border: none !important;
+    background: #ffffff !important; color: #0f172a !important; box-sizing: border-box;
+  }
+  #draw-print-output .v64-print-page:last-child { page-break-after: auto; break-after: auto; }
+  #draw-print-output .v64-print-page-img { transform: none !important; }
+  body { background: #ffffff !important; }
+}

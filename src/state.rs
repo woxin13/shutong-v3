@@ -122,6 +122,8 @@ pub struct AppInner {
     /// V6.1 E1/E2: raw-drawer hidden dims / table styles staged before `raw_edit` exists.
     pub pending_raw_hidden: crate::model::HiddenDims,
     pub pending_raw_table_formats: Vec<crate::model::TableFormat>,
+    /// V6.4 E1: XLSX style sidecars staged by `read_file` / `import_path`.
+    pub pending_xlsx_styles: Vec<crate::io::XlsxStyleSheet>,
     pub project_path: String,
     pub dirty: bool,
     pub stale: bool,
@@ -189,6 +191,10 @@ impl AppInner {
             if let Some(p) = &self.pending_pivot { first.pivot = Some(p.clone()); }
             if !self.pending_charts.is_empty() { first.charts = self.pending_charts.clone(); }
             if self.pending_protected { first.protected = true; }
+            if !self.pending_protect_hash.is_empty() { first.protect_hash = self.pending_protect_hash.clone(); }
+            if self.pending_protect_allow != crate::model::PROTECT_ALLOW_DEFAULT {
+                first.protect_allow = self.pending_protect_allow;
+            }
             if !self.pending_sparklines.is_empty() { first.sparklines = self.pending_sparklines.clone(); }
             if !self.pending_slicers.is_empty() {
                 first.slicers = self.pending_slicers.iter()
@@ -213,6 +219,59 @@ impl AppInner {
         self.pending_slicers.clear();
         self.pending_hidden = crate::model::HiddenDims::default();
         self.pending_table_formats.clear();
+    }
+
+    /// V6.4 E1 (D-64-03): apply staged XLSX style sidecars at the **lowest priority**.
+    /// Only unoccupied cell slots are filled; formulas, CF, validations, sparkline hosts,
+    /// table formats, protection state, slicers, pivot and session dimensions are untouched.
+    pub fn apply_pending_xlsx_styles(&mut self) {
+        if self.pending_xlsx_styles.is_empty() { return; }
+        let sidecars = self.pending_xlsx_styles.clone();
+        self.pending_xlsx_styles.clear();
+        let active_name = self.workbook.names.get(self.workbook.active).cloned().unwrap_or_default();
+        let sc = sidecars.iter()
+            .find(|s| !active_name.is_empty() && s.sheet == active_name)
+            .or_else(|| sidecars.first());
+        let Some(sc) = sc else { return; };
+        let targets: Vec<&mut SheetModel> = {
+            let mut v: Vec<&mut SheetModel> = Vec::new();
+            if let Some(sm) = self.edit.as_mut() { v.push(sm); }
+            if let Some(sm) = self.workbook.sheets.get_mut(self.workbook.active) { v.push(sm); }
+            v
+        };
+        let hit = |range: &[usize; 4], r: usize, c: usize| {
+            r >= range[0] && r <= range[2] && c >= range[1] && c <= range[3]
+        };
+        for sm in targets {
+            for r in 0..sm.rows.min(sc.styles.len()) {
+                let row_styles = &sc.styles[r];
+                for c in 0..sm.n_cols().min(row_styles.len()) {
+                    let default_style = CellStyle::default();
+                    if sm.styles[r][c] != default_style { continue; }
+                    if sm.cells[r][c].kind == crate::sheet::CellKind::Formula { continue; }
+                    if sm.cf_rules.iter().any(|rule| hit(&rule.range, r, c)) { continue; }
+                    if sm.validations.iter().any(|rule| hit(&rule.range, r, c)) { continue; }
+                    if sm.table_formats.iter().any(|tf| hit(&tf.range, r, c)) { continue; }
+                    if sm.sparklines.iter().any(|sp| sp.r == r + 1 && sp.c == c + 1) { continue; }
+                    sm.styles[r][c] = row_styles[c].clone();
+                }
+            }
+            if sm.merges.is_empty() {
+                sm.merges = sc.merges.iter()
+                    .filter(|m| m[0] <= m[2] && m[1] <= m[3] && m[2] < sm.rows && m[3] < sm.n_cols())
+                    .cloned().collect();
+            }
+            for (c, &w) in sc.col_widths.iter().enumerate() {
+                if !sm.col_widths.contains_key(&c) && w > 0.0 && w.is_finite() {
+                    sm.col_widths.insert(c, w.clamp(48.0, 480.0));
+                }
+            }
+            for (r, &h) in sc.row_heights.iter().enumerate() {
+                if !sm.row_heights.contains_key(&r) && h > 0.0 && h.is_finite() {
+                    sm.row_heights.insert(r, h.clamp(24.0, 160.0));
+                }
+            }
+        }
     }
 
     pub fn new(settings: Settings, custom_metrics: Vec<CustomMetric>, custom_algos: Vec<CustomAlgo>, prefs_dir: std::path::PathBuf) -> Self {
@@ -278,6 +337,7 @@ impl AppInner {
             pending_table_formats: Vec::new(),
             pending_raw_hidden: crate::model::HiddenDims::default(),
             pending_raw_table_formats: Vec::new(),
+            pending_xlsx_styles: Vec::new(),
             project_path: String::new(),
             dirty: false,
             stale: false,
@@ -1435,6 +1495,7 @@ impl AppInner {
     pub fn import_path(&mut self, path: &std::path::Path) -> AppResult<ImportResult> {
         let mut warnings: Vec<String> = Vec::new();
         let tables = crate::io::read_file(path, &mut warnings)?;
+        self.pending_xlsx_styles = crate::io::take_pending_xlsx_styles();
         if tables.is_empty() {
             return Err(AppError::import("文件中没有可用的数据表"));
         }

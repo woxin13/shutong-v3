@@ -1225,7 +1225,7 @@ fn v60_sheet_protect_guard_all_write_paths_and_readonly() {
     }
     let meta = cmd::editor_open(v60_s(&st)).unwrap();
     assert!(!meta.protected);
-    let p = cmd::editor_sheet_protect(v60_s(&st), true, None, None).unwrap();
+    let p = cmd::editor_sheet_protect(v60_s(&st), true, None, None, None).unwrap();
     assert_eq!(p.protected, true);
     assert_eq!(st.inner.lock().unwrap().edit.as_ref().unwrap().protected, true);
 
@@ -1288,7 +1288,7 @@ fn v60_sheet_protect_guard_all_write_paths_and_readonly() {
     let _ = cmd::export_workbook_xlsx(v60_s(&st), Some(dir.to_str().unwrap().into()), Some("prot".into())).unwrap();
     let _ = cmd::sheet_switch(v60_s(&st), 0).unwrap();
 
-    assert_eq!(cmd::editor_sheet_protect(v60_s(&st), false, None, None).unwrap().protected, false);
+    assert_eq!(cmd::editor_sheet_protect(v60_s(&st), false, None, None, None).unwrap().protected, false);
     assert!(cmd::editor_set(v60_s(&st), 1, 1, "9".into()).unwrap().ok);
 }
 
@@ -1396,7 +1396,7 @@ fn v60_stproj_optional_keys_roundtrip_v14_compat() {
     cmd::editor_style(v60_s(&st), 1, 1, 1, 1, json!({"wrap": true, "indent": 3, "valign": "bottom", "font": "Consolas", "font_size": 14.0})).unwrap();
     cmd::sheet_set_color(v60_s(&st), 0, "#123456".into()).unwrap();
     cmd::editor_spark_add(v60_s(&st), 1, 3, "A1:A2".into(), "column".into(), "#ABCDEF".into(), Some(true), None).unwrap();
-    cmd::editor_sheet_protect(v60_s(&st), true, None, None).unwrap();
+    cmd::editor_sheet_protect(v60_s(&st), true, None, None, None).unwrap();
     let path = dir.join("v60_roundtrip.stproj");
     {
         let mut g = st.inner.lock().unwrap();
@@ -1771,7 +1771,7 @@ fn v62_protect_hash_mask_and_legacy_guard() {
     assert_eq!(meta.protect_allow, PROTECT_ALLOW_DEFAULT);
 
     // Legacy 1-arg protection: mask stays 0b0011 → every write command (incl. undo) denies.
-    let p = cmd::editor_sheet_protect(v60_s(&st), true, None, None).unwrap();
+    let p = cmd::editor_sheet_protect(v60_s(&st), true, None, None, None).unwrap();
     assert!(p.protected);
     assert!(p.undo_depth >= 1, "protection enters undo stack");
     {
@@ -1801,11 +1801,11 @@ fn v62_protect_hash_mask_and_legacy_guard() {
     for (i, r) in writes.iter().enumerate() {
         assert_eq!(r.as_ref().err().map(|e| e.message.as_str()), Some("工作表受保护"), "write #{}", i);
     }
-    assert_eq!(cmd::editor_sheet_protect(v60_s(&st), false, None, None).unwrap().protected, false);
+    assert_eq!(cmd::editor_sheet_protect(v60_s(&st), false, None, None, None).unwrap().protected, false);
 
     // Explicit allow: OR in the synthetic undo bit, store FNV-1a hash and honour it.
     let p = cmd::editor_sheet_protect(
-        v60_s(&st), true, Some("1234".into()), Some(PROTECT_ALLOW_SORT),
+        v60_s(&st), true, Some("1234".into()), Some(PROTECT_ALLOW_SORT), None,
     ).unwrap();
     assert!(p.protected);
     assert_eq!(p.protect_hash, hash);
@@ -1815,7 +1815,7 @@ fn v62_protect_hash_mask_and_legacy_guard() {
     assert!(!cmd::editor_undo(v60_s(&st)).unwrap().protected);
     assert!(cmd::editor_redo(v60_s(&st)).unwrap().protected);
     // Wrong password leaves state untouched.
-    let bad = cmd::editor_sheet_protect(v60_s(&st), false, Some("9999".into()), None).unwrap_err();
+    let bad = cmd::editor_sheet_protect(v60_s(&st), false, Some("9999".into()), None, None).unwrap_err();
     assert_eq!(bad.message, "密码错误");
     {
         let g = st.inner.lock().unwrap();
@@ -1827,7 +1827,7 @@ fn v62_protect_hash_mask_and_legacy_guard() {
     assert!(cmd::editor_sort(v60_s(&st), 1, 1, 2, 2, 1, true).unwrap().ok);
     assert_eq!(cmd::editor_set(v60_s(&st), 1, 1, "9".into()).unwrap_err().message, "工作表受保护");
     assert!(cmd::editor_undo(v60_s(&st)).unwrap().protected);
-    let p = cmd::editor_sheet_protect(v60_s(&st), false, Some("1234".into()), None).unwrap();
+    let p = cmd::editor_sheet_protect(v60_s(&st), false, Some("1234".into()), None, None).unwrap();
     assert!(!p.protected);
     assert_eq!(p.protect_hash, "");
     assert_eq!(p.protect_allow, PROTECT_ALLOW_DEFAULT);
@@ -1843,7 +1843,7 @@ fn v62_protect_persist_undo_and_v14_compat() {
     let _ = cmd::editor_open(v60_s(&st)).unwrap();
     let hash = protect_hash_of("1234");
     let allow = PROTECT_ALLOW_SORT | PROTECT_ALLOW_FORMAT_CELLS;
-    cmd::editor_sheet_protect(v60_s(&st), true, Some("1234".into()), Some(allow)).unwrap();
+    cmd::editor_sheet_protect(v60_s(&st), true, Some("1234".into()), Some(allow), None).unwrap();
     let path = dir.join("v62_protect.stproj");
     {
         let mut g = st.inner.lock().unwrap();
@@ -1866,8 +1866,8 @@ fn v62_protect_persist_undo_and_v14_compat() {
     let meta = cmd::editor_open(v60_s(&st2)).unwrap();
     assert_eq!(meta.protect_hash, hash);
     assert_eq!(meta.protect_allow, allow | PROTECT_ALLOW_PROTECT_UNDO);
-    assert_eq!(cmd::editor_sheet_protect(v60_s(&st2), false, Some("9999".into()), None).unwrap_err().message, "密码错误");
-    assert!(!cmd::editor_sheet_protect(v60_s(&st2), false, Some("1234".into()), None).unwrap().protected);
+    assert_eq!(cmd::editor_sheet_protect(v60_s(&st2), false, Some("9999".into()), None, None).unwrap_err().message, "密码错误");
+    assert!(!cmd::editor_sheet_protect(v60_s(&st2), false, Some("1234".into()), None, None).unwrap().protected);
 
     // Single-sheet path: pending annotations applied by `editor_open`.
     let mut single = doc.clone();
@@ -1886,13 +1886,13 @@ fn v62_protect_persist_undo_and_v14_compat() {
     assert!(meta.protected);
     assert_eq!(meta.protect_hash, hash);
     assert_eq!(meta.protect_allow, allow | PROTECT_ALLOW_PROTECT_UNDO);
-    assert!(!cmd::editor_sheet_protect(v60_s(&st3), false, Some("1234".into()), None).unwrap().protected);
-    cmd::editor_sheet_protect(v60_s(&st3), true, Some("1234".into()), Some(PROTECT_ALLOW_SORT)).unwrap();
+    assert!(!cmd::editor_sheet_protect(v60_s(&st3), false, Some("1234".into()), None, None).unwrap().protected);
+    cmd::editor_sheet_protect(v60_s(&st3), true, Some("1234".into()), Some(PROTECT_ALLOW_SORT), None).unwrap();
     // Protecting / unprotecting is one undo step each.
     assert!(!cmd::editor_undo(v60_s(&st3)).unwrap().protected);
     assert!(cmd::editor_redo(v60_s(&st3)).unwrap().protected);
-    assert_eq!(cmd::editor_sheet_protect(v60_s(&st3), false, Some("9999".into()), None).unwrap_err().message, "密码错误");
-    assert!(!cmd::editor_sheet_protect(v60_s(&st3), false, Some("1234".into()), None).unwrap().protected);
+    assert_eq!(cmd::editor_sheet_protect(v60_s(&st3), false, Some("9999".into()), None, None).unwrap_err().message, "密码错误");
+    assert!(!cmd::editor_sheet_protect(v60_s(&st3), false, Some("1234".into()), None, None).unwrap().protected);
 
     // V1.4-compatible project without any V6.x keys: zero warnings and default fields.
     let mut legacy = doc.clone();
@@ -2143,21 +2143,21 @@ fn v63_guard_protect_jump_and_history_session_only() {
     cmd::editor_set(v60_s(&st), 2, 2, "p".into()).unwrap();
 
     // Legacy 1-arg protection: allow=0x03, protect_transition_undo=false → jump rejected.
-    cmd::editor_sheet_protect(v60_s(&st), true, None, None).unwrap();
+    cmd::editor_sheet_protect(v60_s(&st), true, None, None, None).unwrap();
     let err = cmd::editor_jump_history(v60_s(&st), 1).unwrap_err();
     assert!(err.message.contains("工作表受保护"), "{:?}", err.message);
     assert!(cmd::editor_undo_history(v60_s(&st)).unwrap().len() >= 2, "history query is read-only");
 
     // Explicit allow with PROTECT_UNDO bit permits jump; jump never pushes a new Hist.
     let allow = PROTECT_ALLOW_DEFAULT | PROTECT_ALLOW_PROTECT_UNDO;
-    cmd::editor_sheet_protect(v60_s(&st), true, None, Some(allow)).unwrap();
+    cmd::editor_sheet_protect(v60_s(&st), true, None, Some(allow), None).unwrap();
     let depth = cmd::editor_undo_history(v60_s(&st)).unwrap().len();
     let p = cmd::editor_jump_history(v60_s(&st), 1).unwrap();
     assert!(p.ok);
     assert_eq!(p.undo_depth, 0);
     assert_eq!(p.redo_depth, depth, "jump moves all histories into redo without pushing");
     assert_eq!(cmd::editor_undo_history(v60_s(&st)).unwrap().len(), 0, "jump does not push undo");
-    cmd::editor_sheet_protect(v60_s(&st), false, None, None).unwrap();
+    cmd::editor_sheet_protect(v60_s(&st), false, None, None, None).unwrap();
 
     let path = dir.join("v63_hist.stproj");
     {
@@ -2215,13 +2215,13 @@ fn v63_slicer_crud_limits_stproj_and_autofilter_guard() {
     cmd::editor_undo(v60_s(&st)).unwrap(); // restore sl_1
 
     // AUTOFILTER guard: default allow=0x03 rejects; allow|0x40 permits.
-    cmd::editor_sheet_protect(v60_s(&st), true, None, None).unwrap();
+    cmd::editor_sheet_protect(v60_s(&st), true, None, None, None).unwrap();
     assert!(cmd::editor_slicer_add(v60_s(&st), 2, None).unwrap_err().message.contains("工作表受保护"));
     assert!(cmd::editor_slicer_select(v60_s(&st), "sl_1".into(), vec![]).unwrap_err().message.contains("工作表受保护"));
     assert!(cmd::editor_slicer_remove(v60_s(&st), "sl_1".into()).unwrap_err().message.contains("工作表受保护"));
-    cmd::editor_sheet_protect(v60_s(&st), true, None, Some(PROTECT_ALLOW_DEFAULT | PROTECT_ALLOW_AUTOFILTER)).unwrap();
+    cmd::editor_sheet_protect(v60_s(&st), true, None, Some(PROTECT_ALLOW_DEFAULT | PROTECT_ALLOW_AUTOFILTER), None).unwrap();
     assert!(cmd::editor_slicer_select(v60_s(&st), "sl_1".into(), vec!["alpha".into()]).unwrap().ok);
-    cmd::editor_sheet_protect(v60_s(&st), false, None, None).unwrap();
+    cmd::editor_sheet_protect(v60_s(&st), false, None, None, None).unwrap();
 
     // Workbook path .stproj roundtrip.
     let path = dir.join("v63_slicer_wb.stproj");
@@ -2350,4 +2350,249 @@ fn v63_spark_axis_label_theme_and_atomic_reject() {
     let undone = cmd::editor_undo(v60_s(&st2)).unwrap();
     assert_eq!(undone.sparklines.len(), count);
     assert_eq!(undone.sparklines[0].theme, "blue");
+}
+
+// ---------------------------------------------------------------------------
+// V6.4 A lane: E1 XLSX finite style round-trip / E3 SHA-256 opt-in
+// ---------------------------------------------------------------------------
+
+fn v64_zip_entries(path: &std::path::Path) -> std::collections::BTreeMap<String, Vec<u8>> {
+    use std::io::Read;
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+    let mut out = std::collections::BTreeMap::new();
+    for i in 0..zip.len() {
+        let mut e = zip.by_index(i).unwrap();
+        let mut buf = Vec::new();
+        e.read_to_end(&mut buf).unwrap();
+        out.insert(e.name().to_string(), buf);
+    }
+    out
+}
+
+fn v64_write_zip(path: &std::path::Path, entries: &[(&str, &[u8])]) {
+    use std::io::Write;
+    let mut wz = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+    let opts = zip::write::SimpleFileOptions::default();
+    for (name, data) in entries {
+        wz.start_file(*name, opts).unwrap();
+        wz.write_all(data).unwrap();
+    }
+    wz.finish().unwrap();
+}
+
+#[test]
+fn v64_sha256_vectors_and_dual_format_verify() {
+    assert_eq!(protect_hash_sha256(""), "");
+    assert_eq!(
+        protect_hash_sha256("abc"),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+    assert_eq!(
+        protect_hash_sha256("1234"),
+        "03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4"
+    );
+    assert_eq!(protect_hash_sha256("1234").len(), 64);
+    assert!(protect_hash_sha256("1234").bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
+
+    // Empty stored + empty password passes; any other empty-stored password fails.
+    assert!(protect_hash_verify("", ""));
+    assert!(!protect_hash_verify("x", ""));
+    // Legacy 8-digit FNV-1a stays recognizable.
+    let legacy = protect_hash_of("1234");
+    assert_eq!(legacy.len(), 8);
+    assert!(protect_hash_verify("1234", &legacy));
+    assert!(!protect_hash_verify("9999", &legacy));
+    // SHA-256 64-digit recognition.
+    let sha = protect_hash_sha256("secret");
+    assert!(protect_hash_verify("secret", &sha));
+    assert!(!protect_hash_verify("Secret", &sha));
+    assert!(!protect_hash_verify("1234", &sha));
+    // Corrupted lengths / uppercase hex are rejected.
+    assert!(!protect_hash_verify("1234", "123456789012"));
+    assert!(!protect_hash_verify("1234", &sha.to_uppercase()));
+}
+
+#[test]
+fn v64_protect_sha256_optin_legacy_unlock_and_guard() {
+    let (st, _dir, _csv) = v60_setup("v64_prot1", &[vec!["k", "v"], vec!["1", "2"]]);
+    let _ = cmd::editor_open(v60_s(&st)).unwrap();
+    // Opt-in algo='sha256' writes 64-digit hex; allow mask & guard stay identical.
+    let p = cmd::editor_sheet_protect(v60_s(&st), true, Some("1234".into()), None, Some("sha256".into())).unwrap();
+    assert!(p.protected);
+    assert_eq!(p.protect_hash, protect_hash_sha256("1234"));
+    assert_eq!(p.protect_allow, PROTECT_ALLOW_DEFAULT);
+    assert_eq!(cmd::editor_set(v60_s(&st), 1, 1, "9".into()).unwrap_err().message, "工作表受保护");
+    assert_eq!(cmd::editor_sheet_protect(v60_s(&st), false, Some("9999".into()), None, None).unwrap_err().message, "密码错误");
+    assert!(!cmd::editor_sheet_protect(v60_s(&st), false, Some("1234".into()), None, None).unwrap().protected);
+    // Legacy 3-param equivalent (algo=None) still writes the 8-digit FNV-1a hash.
+    let allow = PROTECT_ALLOW_SORT | PROTECT_ALLOW_FORMAT_CELLS;
+    let p = cmd::editor_sheet_protect(v60_s(&st), true, Some("1234".into()), Some(allow), None).unwrap();
+    assert_eq!(p.protect_hash, protect_hash_of("1234"));
+    assert_eq!(p.protect_allow, allow | PROTECT_ALLOW_PROTECT_UNDO);
+    assert!(cmd::editor_sort(v60_s(&st), 1, 1, 2, 2, 1, true).unwrap().ok);
+    assert!(!cmd::editor_sheet_protect(v60_s(&st), false, Some("1234".into()), None, None).unwrap().protected);
+    // Re-setting password on a legacy sheet upgrades to SHA-256.
+    let p = cmd::editor_sheet_protect(v60_s(&st), true, Some("abcd".into()), None, Some("sha256".into())).unwrap();
+    assert_eq!(p.protect_hash, protect_hash_sha256("abcd"));
+    assert!(cmd::editor_sheet_protect(v60_s(&st), false, Some("abcd".into()), None, None).unwrap().ok);
+}
+
+#[test]
+fn v64_xlsx_style_export_xml_and_sidecar_roundtrip() {
+    use shutong_v3::export::{XlsxSheet, XlsxStyle, XlsxValue};
+    let dir = tmp_dir("v64_xlsx1");
+    let path = dir.join("styled.xlsx");
+    let st = XlsxStyle {
+        bold: true, italic: true, color: "#112233".into(), bg: "#EEFFAA".into(), numfmt: "0.00".into(),
+        font: "Calibri".into(), font_size: 14.0, underline: true, align: "center".into(),
+        valign: "middle".into(), wrap: true, rotation: 45,
+        border_style: "dashed".into(), border_width: 1.5, border_color: "#FF0000".into(),
+    };
+    let sh = XlsxSheet {
+        name: "Sheet1".into(),
+        header: vec!["名称".into(), "数值".into()],
+        rows: vec![
+            vec![XlsxValue::Text("甲".into()), XlsxValue::Num(12.5)],
+            vec![XlsxValue::Text("乙".into()), XlsxValue::Num(7.0)],
+        ],
+        styles: vec![vec![st.clone(), XlsxStyle::default()], vec![XlsxStyle::default(), XlsxStyle::default()]],
+        freeze: (1, 0),
+        merges: vec![[1, 0, 1, 1]],
+        col_widths: vec![16.0, 12.0],
+        row_heights: vec![24.0, 18.0],
+        ..Default::default()
+    };
+    export::export_workbook_sheets_typed(&path, &[sh], "styled").unwrap();
+    let entries = v64_zip_entries(&path);
+    let styles_xml = String::from_utf8(entries["xl/styles.xml"].clone()).unwrap();
+    let sheet_xml = String::from_utf8(entries["xl/worksheets/sheet1.xml"].clone()).unwrap();
+    for needle in [
+        "<name val=\"Calibri\"", "<sz val=\"14\"", "<b", "<i", "<u", "FF112233", "FFEEFFAA",
+        "numFmtId=", "formatCode=\"0.00\"", "horizontal=\"center\"", "vertical=\"center\"",
+        "wrapText=\"1\"", "textRotation=\"45\"", "<border", "FF0000", "<cols", "<col", "width=\"",
+        "ht=\"", "<mergeCell",
+    ] {
+        assert!(styles_xml.contains(needle) || sheet_xml.contains(needle), "missing XLSX XML token: {}", needle);
+    }
+    let (tables, sidecars) = shutong_v3::io::read_xlsx_styled(&path).unwrap();
+    assert_eq!(tables.len(), 1);
+    assert_eq!(sidecars.len(), 1);
+    let sc = &sidecars[0];
+    let got = &sc.styles[0][0];
+    assert!(got.bold && got.italic && got.underline && got.wrap);
+    assert_eq!(got.font, "Calibri");
+    assert_eq!(got.font_size, 14.0);
+    assert_eq!(got.color, "#112233");
+    assert_eq!(got.bg, "#EEFFAA");
+    assert_eq!(got.align, "center");
+    assert_eq!(got.valign, "middle");
+    assert_eq!(got.text_rotation, 45);
+    assert_eq!(got.border_style, "dashed");
+    assert_eq!(got.border_width, 1.5);
+    assert_eq!(got.border_color, "#FF0000");
+    assert_eq!(sc.merges, vec![[1, 0, 1, 1]]);
+    assert!(sc.col_widths[0] > 0.0 && sc.row_heights[0] > 0.0);
+    assert!(sc.unsupported.is_empty());
+}
+
+#[test]
+fn v64_xlsx_style_corrupt_xml_fallback_and_priority_guard() {
+    use shutong_v3::export::{XlsxSheet, XlsxStyle, XlsxValue};
+    let dir = tmp_dir("v64_xlsx2");
+    let path = dir.join("styled.xlsx");
+    let sh = XlsxSheet {
+        name: "Sheet1".into(),
+        header: vec!["名称".into(), "数值".into()],
+        rows: vec![vec![XlsxValue::Text("甲".into()), XlsxValue::Num(1.0)]],
+        styles: vec![vec![XlsxStyle { bold: true, ..Default::default() }, XlsxStyle::default()]],
+        ..Default::default()
+    };
+    export::export_workbook_sheets_typed(&path, &[sh], "styled").unwrap();
+    // Damaged style tables (well-formed wrapper, missing font/xf definitions):
+    // value chain still succeeds and the sidecar degrades to empty styles.
+    let mut entries = v64_zip_entries(&path);
+    entries.insert("xl/styles.xml".into(), b"<styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"></styleSheet>".to_vec());
+    let flat: Vec<(&str, &[u8])> = entries.iter().map(|(k, v)| (k.as_str(), v.as_slice())).collect();
+    let broken = dir.join("broken.xlsx");
+    v64_write_zip(&broken, &flat);
+    let (tables, sidecars) = shutong_v3::io::read_xlsx_styled(&broken).unwrap();
+    assert_eq!(tables[0].rows[0][0], "甲");
+    assert_eq!(sidecars[0].styles[0][0], CellStyle::default());
+
+    // Priority guard: staged sidecar must not overwrite formulas / CF / validations /
+    // table formats / sparklines / protection / session dimensions.
+    let (st, _d, _c) = v60_setup("v64_guard", &[vec!["A", "B"], vec!["alpha", "1"], vec!["beta", "2"]]);
+    let _ = cmd::editor_open(v60_s(&st)).unwrap();
+    let sidecar_style = CellStyle { bold: true, bg: "#123456".into(), ..Default::default() };
+    {
+        let mut g = st.inner.lock().unwrap();
+        let sm = g.edit.as_mut().unwrap();
+        sm.cells[0][0].kind = sheet::CellKind::Formula;
+        sm.styles[0][0] = CellStyle { color: "#AAAAAA".into(), ..Default::default() };
+        sm.cf_rules.push(CfRule { range: [0, 1, 0, 1], ..Default::default() });
+        sm.cf_rules.push(CfRule { range: [1, 0, 1, 0], ..Default::default() });
+        sm.validations.push(ValidationRule { range: [1, 1, 1, 1], ..Default::default() });
+        sm.table_formats.push(TableFormat { range: [0, 0, 0, 0], style: 2 });
+        sm.sparklines.push(SheetSpark { id: 1, r: 2, c: 1, ..Default::default() });
+        sm.col_widths.insert(0, 160.0);
+        sm.protect_hash = protect_hash_of("keep");
+        sm.protect_allow = PROTECT_ALLOW_SORT;
+        let mut sc = shutong_v3::io::XlsxStyleSheet {
+            sheet: "Sheet1".into(),
+            styles: vec![vec![sidecar_style.clone(); 2]; 2],
+            col_widths: vec![90.0, 100.0],
+            row_heights: vec![42.0, 50.0],
+            merges: vec![[0, 0, 1, 1]],
+            ..Default::default()
+        };
+        sc.merges.clear();
+        g.pending_xlsx_styles = vec![sc];
+    }
+    let _ = cmd::editor_open(v60_s(&st)).unwrap();
+    {
+        let g = st.inner.lock().unwrap();
+        let sm = g.edit.as_ref().unwrap();
+        assert_eq!(sm.styles[0][0].color, "#AAAAAA", "formula cell is not overwritten");
+        assert_eq!(sm.styles[0][1], CellStyle::default(), "CF cell is not overwritten");
+        assert_eq!(sm.styles[1][0], CellStyle::default(), "CF cell is not overwritten");
+        assert_eq!(sm.styles[1][1], CellStyle::default(), "validation cell is not overwritten");
+        assert_eq!(sm.col_widths[&0], 160.0, "session col width wins");
+        assert_eq!(sm.col_widths[&1], 100.0, "unoccupied col width is filled");
+        assert_eq!(sm.row_heights[&0], 42.0);
+        assert_eq!(sm.protect_hash, protect_hash_of("keep"));
+        assert_eq!(sm.protect_allow, PROTECT_ALLOW_SORT);
+        assert!(sm.merges.is_empty(), "merges from sidecar are not forced");
+        assert!(g.pending_xlsx_styles.is_empty(), "sidecar consumed once");
+    }
+}
+
+#[test]
+fn v64_xlsx_style_unsupported_scope_declared() {
+    use shutong_v3::export::{XlsxSheet, XlsxValue};
+    let dir = tmp_dir("v64_xlsx3");
+    let path = dir.join("declared.xlsx");
+    let sh = XlsxSheet {
+        name: "Sheet1".into(),
+        header: vec!["a".into()],
+        rows: vec![vec![XlsxValue::Num(1.0)]],
+        ..Default::default()
+    };
+    export::export_workbook_sheets_typed(&path, &[sh], "declared").unwrap();
+    let mut entries = v64_zip_entries(&path);
+    entries.insert("xl/vbaProject.bin".into(), b"macro".to_vec());
+    entries.insert("xl/pivotCache/pivotCacheDefinition1.xml".into(), b"<pivotCacheDefinition/>".to_vec());
+    let sheet = String::from_utf8(entries["xl/worksheets/sheet1.xml"].clone()).unwrap();
+    let sheet = sheet.replace("</worksheet>", "<sheetProtection password=\"ABCD\"/><conditionalFormatting sqref=\"A1\"><cfRule type=\"iconSet\"><iconSet iconSet=\"3Arrows\"/></cfRule></conditionalFormatting></worksheet>");
+    entries.insert("xl/worksheets/sheet1.xml".into(), sheet.into_bytes());
+    let styles = String::from_utf8(entries["xl/styles.xml"].clone()).unwrap();
+    let styles = styles.replace("</fonts>", "<font><color theme=\"1\"/></font></fonts>");
+    entries.insert("xl/styles.xml".into(), styles.into_bytes());
+    let flat: Vec<(&str, &[u8])> = entries.iter().map(|(k, v)| (k.as_str(), v.as_slice())).collect();
+    let full = dir.join("unsupported.xlsx");
+    v64_write_zip(&full, &flat);
+    let (tables, sidecars) = shutong_v3::io::read_xlsx_styled(&full).unwrap();
+    assert_eq!(tables[0].rows.len(), 1);
+    for key in ["vba", "pivot_cache", "cf_icon_set", "protect_password", "custom_theme"] {
+        assert!(sidecars[0].unsupported.iter().any(|x| x == key), "missing unsupported key: {}", key);
+    }
 }

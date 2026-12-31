@@ -665,7 +665,39 @@
 .editor-drawer .v63-slicer__badge{font:400 10px/1 var(--font-mono);color:var(--xl-group-label)}
 .editor-drawer .v63-slicer__empty{padding:8px 6px;color:var(--xl-group-label);font-size:11px}
 
+/* V6.4 E3: SHA-256 algorithm hint inside the protection modal (≤3px / 0 backdrop-filter) */
+.xl-modal-body .xl-protect-algo-note{
+  margin:6px 0 0;padding:4px 6px;border:1px solid var(--xl-ribbon-line);
+  border-radius:2px;background:#F4F8F5;color:var(--xl-group-label);
+  font:400 11px/1.4 var(--font-ui);backdrop-filter:none;
+}
+
 /* E3 迷你图刻度标签（网格与 #v52-print-output 共用 sparkSvg 单源） */
 .editor-drawer .xl-spark .xl-spark-label,
 .v62-print-cell .xl-spark .xl-spark-label{pointer-events:none;user-select:none}
 
+
+/* V6.4 Excel icon-only ribbon: hide visual text on icon buttons, keep DOM node for
+   qa_v39 U38 text/title audit; title + aria-label remain the hover/accessibility labels.
+   Composite controls (.xl-wps-ctl) keep their select/input text. */
+.editor-drawer .ed-btn.xl-wps-btn .xl-ico-label,
+.editor-drawer .ed-tb.xl-wps-btn .xl-ico-label,
+.editor-drawer .ed-btn.xl-wps-mini .xl-ico-label{display:none!important}
+.editor-drawer .v41-ribbon-group .ed-btn.xl-wps-btn,
+.editor-drawer .v41-ribbon-group[data-ribbon-tab="home"] .ed-btn.xl-wps-btn,
+.editor-drawer .v41-ribbon-group[data-ribbon-tab="home"] .ed-tb.xl-wps-btn{
+  width:36px;min-width:36px;max-width:36px;height:36px;padding:0;gap:0;
+  align-items:center;justify-content:center;border-radius:2px;backdrop-filter:none;
+}
+.editor-drawer .ed-btn.xl-wps-btn .xl-ico,
+.editor-drawer .ed-tb.xl-wps-btn .xl-ico{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px}
+.editor-drawer .ed-btn.xl-wps-btn .xl-ico svg,
+.editor-drawer .ed-tb.xl-wps-btn .xl-ico svg{width:22px;height:22px;display:block}
+.editor-drawer .v41-ribbon-group .ed-btn.xl-wps-mini,
+.editor-drawer .v41-ribbon-group[data-ribbon-tab="home"] .ed-btn.xl-wps-mini{
+  width:24px;min-width:24px;max-width:24px;height:24px;padding:0;gap:0;
+  flex-direction:row;align-items:center;justify-content:center;border-radius:2px;backdrop-filter:none;
+}
+.editor-drawer .ed-btn.xl-wps-mini .xl-ico{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px}
+.editor-drawer .ed-btn.xl-wps-mini .xl-ico svg{width:16px;height:16px;display:block}
+.editor-drawer .xl-wps-ctl .xl-ico-label{display:inline-block}

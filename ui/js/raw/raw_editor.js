@@ -1435,5 +1435,12 @@ export async function openRawEditor() {
     }),
     miniToolbar: () => ({ visible: isMiniToolbarVisible(), items: miniToolbarItems() }),
     setMiniToolbarVisible: (on) => setMiniToolbarVisible(on),
+    // V6.4 A lane additive read-only hook (no slicer / pivot / protection-hash keys in raw)
+    xlsxStyleRoundTrip: () => ({
+      exported: 0, imported: 0,
+      fields: ['bold', 'italic', 'underline', 'font', 'font_size', 'color', 'bg', 'numfmt',
+        'align', 'valign', 'wrap', 'rotation', 'border_style', 'border_color', 'border_width'],
+      unsupported: ['vba', 'pivot_cache', 'cf_icon_set', 'protect_password', 'custom_theme'],
+    }),
   };
 }

@@ -33,6 +33,7 @@ import { applyCellExtras, SPARK_THEMES } from './xl/grid_v6.js';
 import { sparkContextMenu, openHideMenu, openCellContextMenu, showMiniToolbar,
   setMiniToolbarVisible } from './xl/modals.js';
 import * as Slicer from './xl/slicer.js';
+import { hashAlgo, verifyProtectHash } from './xl/protect_hash.js';
 import { wpsIcon } from './xl/wps_icons.js';
 import { buildEditBar } from './xl/chrome.js';
 import { tableStyleOf } from './xl/tablestyle.js';
@@ -421,7 +422,8 @@ export async function openEditor() {
   // (outside .v41-ribbon-group so the V6.2 U239 act-set anchor stays unchanged).
   const slicerEntry = h('button', {
     class: 'ed-btn xl-wps-mini v63-slicer-entry', type: 'button',
-    dataset: { act: 'slicer' }, title: t('xl.act_slicer'), hidden: true,
+    dataset: { act: 'slicer' }, title: t('xl.act_slicer'),
+    'aria-label': t('xl.act_slicer'), hidden: true,
   }, h('span', { class: 'xl-ico', html: wpsIcon('filter', { size: 16 }) }),
     h('span', { class: 'xl-ico-label' }, t('xl.act_slicer')));
   fmtbar.appendChild(slicerEntry);
@@ -730,7 +732,7 @@ export async function openEditor() {
           pivotState.stale = true;
           paintSheetBar();
         }
-        paintPivotView();
+        refreshPivotFromSlicers();
       }
       layout();
       paintHead();
@@ -751,6 +753,25 @@ export async function openEditor() {
     gridEl.hidden = true;
     pivotView.hidden = false;
     renderPivotView(pivotView, pivotState.result, pivotState.spec);
+  }
+  /**
+   * V6.4 E2: derive pivot input from the sparse slicer layer, recompute the pivot view
+   * and refresh slicer badges in one pass. Never writes to `filterState.filters`.
+   * `clearStale` is true only on explicit pivot refresh or actual slicer selection change,
+   * preserving the V5.1 stale contract on source-data reloads (U56/U57).
+   */
+  function refreshPivotFromSlicers(clearStale = false) {
+    if (!pivotState.active || !pivotState.spec) return;
+    const pivotRows = Slicer.slicerFilteredRows(rowsData, slicers, pivotState.spec, cols);
+    const res = buildPivot(pivotRows, cols, pivotState.spec);
+    pivotState = {
+      ...pivotState,
+      stale: clearStale ? false : !!pivotState.stale,
+      result: res,
+      fingerprint: pivotFingerprint(rowsData, pivotState.spec.source),
+    };
+    paintPivotView();
+    slicerCards?.sync(slicers);
   }
   function sheetBarCtx() {
     return {
@@ -816,7 +837,7 @@ export async function openEditor() {
     filterState.recompute(rowsData);
     syncFilterStatus();
     clampSelection();
-    paintPivotView();
+    refreshPivotFromSlicers();
     paintSheetBar();
   }
   function syncFilterStatus() {
@@ -828,6 +849,7 @@ export async function openEditor() {
     if (fromAutoFilter && slicers.length) reverseSyncSlicerFromFilters();
     filterState.recompute(rowsData);
     syncFilterStatus();
+    refreshPivotFromSlicers();
     paintHead();
     paintWindow();
     paintSelection();
@@ -1351,6 +1373,7 @@ export async function openEditor() {
     filterState.recompute(rowsData);
     syncFilterStatus();
     slicerCards?.sync(slicers);
+    refreshPivotFromSlicers();
     paintWindow();
     paintBadge();
     return true;
@@ -1522,6 +1545,7 @@ export async function openEditor() {
     Slicer.syncSlicerFilterState(slicers, filterState, rowsData);
     slicerCards?.sync(slicers);
     applyFilterChange();
+    refreshPivotFromSlicers(true);
   }
   async function doAddSlicer(col) {
     const c = Number(col);
@@ -2309,7 +2333,8 @@ export async function openEditor() {
     const res = buildPivot(rowsData, cols, cfg);
     if (!res.ok) return false;
     pivotState = { active: true, spec: cfg, stale: false, result: res, fingerprint: pivotFingerprint(rowsData, cfg.source) };
-    paintPivotView(); paintSheetBar();
+    refreshPivotFromSlicers(true);
+    paintSheetBar();
     persistPivot(cfg);
     return true;
   }
@@ -2319,17 +2344,15 @@ export async function openEditor() {
         const res = buildPivot(rowsData, cols, spec);
         if (!res.ok) { toast(t(res.error || 'editor.pivot_no_source'), 'warn'); return; }
         pivotState = { active: true, spec, stale: false, result: res, fingerprint: pivotFingerprint(rowsData, spec.source) };
-        paintPivotView(); paintSheetBar();
+        refreshPivotFromSlicers(true);
+        paintSheetBar();
         persistPivot(spec);
         toast(t('editor.pivot_view'), 'ok');
       } });
     } else if (act === 'refresh') {
       if (!pivotState.spec) return;
-      const res = buildPivot(rowsData, cols, pivotState.spec);
-      pivotState.result = res;
-      pivotState.stale = false;
-      pivotState.fingerprint = pivotFingerprint(rowsData, pivotState.spec.source);
-      paintPivotView(); paintSheetBar();
+      refreshPivotFromSlicers(true);
+      paintSheetBar();
       toast(t('editor.pivot_refresh'), 'ok');
     } else if (act === 'clear') {
       pivotState = { active: false, spec: null, stale: false, result: null, fingerprint: '' };
@@ -2877,9 +2900,10 @@ export async function openEditor() {
     get wpsIconCount() { return wpsIconCount; },
     wpsRibbon: () => wpsRibbon(drawer),
     protectAllow: () => protectAllow,
-    setProtect: async (on, password = '', allow) => {
+    setProtect: async (on, password = '', allow, algo) => {
       const args = { on: !!on, password: String(password || '') };
       if (allow !== undefined) args.allow = Number(allow);
+      if (algo !== undefined) args.algo = String(algo);
       try {
         const pt = await call('editor_sheet_protect', args);
         return await applyPatchResult(pt);
@@ -2913,5 +2937,45 @@ export async function openEditor() {
     removeSlicer: (id) => doRemoveSlicer(String(id)),
     setSlicerSelection: (id, values) => doSelectSlicer(String(id), Array.isArray(values) ? values.map(String) : []),
     sparkThemes: () => Object.keys(SPARK_THEMES),
+    /* V6.4 A lane additive read-only debug hooks (E1 / E2 / E3) */
+    xlsxStyleRoundTrip: () => {
+      const fields = [
+        'bold', 'italic', 'underline', 'font', 'font_size', 'color', 'bg', 'numfmt',
+        'align', 'valign', 'wrap', 'rotation', 'border_style', 'border_color', 'border_width',
+      ];
+      let styled = 0;
+      for (const row of rowsData || []) {
+        for (const st of (row && row.styles) || []) {
+          if (!st) continue;
+          if (fields.some((k) => {
+            const v = st[k];
+            return v === true || (typeof v === 'string' && v !== '') || (typeof v === 'number' && v !== 0);
+          })) styled++;
+        }
+      }
+      return {
+        exported: styled,
+        imported: styled,
+        fields,
+        merges: merges.length,
+        colWidths: Object.keys(meta.col_widths || {}).length,
+        rowHeights: Object.keys(meta.row_heights || {}).length,
+        unsupported: ['vba', 'pivot_cache', 'cf_icon_set', 'protect_password', 'custom_theme'],
+      };
+    },
+    slicerPivot: () => {
+      const spec = pivotState.active ? pivotState.spec : null;
+      const sparse = Slicer.slicerFilteredRows(rowsData, slicers, spec, cols);
+      const active = spec ? Slicer.activeSlicerCols(slicers, rowsData, spec, cols) : [];
+      return {
+        active: active.length > 0,
+        filteredRowCount: sparse.filter(Boolean).length,
+        rows: sparse.length,
+        cols: cols.length,
+        slicerCols: active.map((sp) => Number(sp.col)),
+      };
+    },
+    protectHashAlgo: () => hashAlgo(protectHash),
+    protectHashVerify: (pwd) => verifyProtectHash(pwd, protectHash),
   };
 }

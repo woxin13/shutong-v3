@@ -299,6 +299,7 @@ export function decorateControl(el, act, ctx = {}) {
     el.classList.remove('xl-big');
     if (isDrop) el.classList.add('xl-wps-btn__drop');
     if (!el.title) el.title = label;
+    if (!el.getAttribute('aria-label')) el.setAttribute('aria-label', label);
     el.replaceChildren(ico(isBig ? 22 : 16), h('span', { class: 'xl-ico-label' }, label));
     return el;
   }

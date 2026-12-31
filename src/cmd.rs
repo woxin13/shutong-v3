@@ -943,10 +943,34 @@ fn xlsx_sheet_from_model(sm: &sheet::SheetModel, name: &str) -> export::XlsxShee
                 color: st.color.clone(),
                 bg: st.bg.clone(),
                 numfmt: st.numfmt.clone(),
+                font: st.font.clone(),
+                font_size: st.font_size,
+                underline: st.underline,
+                align: st.align.clone(),
+                valign: st.valign.clone(),
+                wrap: st.wrap,
+                rotation: st.text_rotation,
+                border_style: st.border_style.clone(),
+                border_width: st.border_width,
+                border_color: st.border_color.clone(),
             });
         }
         rows.push(rv);
         styles.push(sv);
+    }
+    let n_cols = sm.n_cols();
+    let mut col_widths = vec![0.0; n_cols];
+    for (&c, &w) in &sm.col_widths {
+        if c < n_cols && w > 0.0 && w.is_finite() {
+            col_widths[c] = w / export::PX_PER_CHAR_WIDTH;
+        }
+    }
+    // SheetModel row_heights are 0-based px; XlsxSheet.row_heights are pt parallel to `rows`.
+    let mut row_heights = vec![0.0; sm.rows];
+    for (&r, &h) in &sm.row_heights {
+        if r < sm.rows && h > 0.0 && h.is_finite() {
+            row_heights[r] = h * export::PT_PER_PX;
+        }
     }
     export::XlsxSheet {
         name: name.to_string(),
@@ -955,7 +979,8 @@ fn xlsx_sheet_from_model(sm: &sheet::SheetModel, name: &str) -> export::XlsxShee
         styles,
         freeze: (sm.freeze.rows as u32, sm.freeze.cols as u16),
         merges: sm.merges.clone(),
-        col_widths: Vec::new(),
+        col_widths,
+        row_heights,
         comments: sm.comments.iter().map(|(&(r, c), t)| (r, c, t.clone())).collect(),
         links: sm.links.iter().map(|(&(r, c), l)| (r, c, l.url.clone(), l.display.clone())).collect(),
     }
@@ -1150,6 +1175,8 @@ pub fn editor_open(state: State<'_, AppState>) -> AppResult<EditorMeta> {
     }
     // V5.2 M5: apply single-sheet comments/links staged by `open_from_doc`.
     g.apply_pending_sheet_annotations();
+    // V6.4 E1: apply XLSX style sidecar at the lowest priority (D-64-03).
+    g.apply_pending_xlsx_styles();
     let cfg = g.settings.editor.clone();
     let col_w = vec![cfg.first_col_w, cfg.col_w, cfg.col_w, cfg.col_w, cfg.col_w];
     let wb = if g.workbook.names.is_empty() {
@@ -2549,9 +2576,9 @@ pub fn sheet_set_color(state: State<'_, AppState>, idx: u32, color: String) -> A
     Ok(g.workbook.view())
 }
 
-/// V6.0 E6 / V6.2 E1: toggle protection on the active result sheet with an optional
-/// FNV-1a checksum password and allowed-operations mask (additive trailing args;
-/// legacy 1-arg calls keep `protect_allow = 0b0011` and full read-only semantics).
+/// V6.0 E6 / V6.2 E1 / V6.4 E3: toggle protection on the active result sheet with an optional
+/// checksum password, allowed-operations mask and opt-in `algo='sha256'` (additive trailing args;
+/// legacy 1/2/3-arg calls keep FNV-1a, `protect_allow = 0b0011` and full read-only semantics).
 /// This command itself is always allowed so the user can unprotect.
 #[tauri::command(rename_all = "snake_case")]
 pub fn editor_sheet_protect(
@@ -2559,6 +2586,7 @@ pub fn editor_sheet_protect(
     on: bool,
     password: Option<String>,
     allow: Option<u32>,
+    algo: Option<String>,
 ) -> AppResult<EditorPatch> {
     let mut g = state.inner.lock().map_err(|_| lock_err())?;
     if g.edit.is_none() {
@@ -2568,10 +2596,12 @@ pub fn editor_sheet_protect(
     let (hash, allow_bits) = if on {
         let bits = allow.unwrap_or(PROTECT_ALLOW_DEFAULT)
             | if allow.is_some() { PROTECT_ALLOW_PROTECT_UNDO } else { 0 };
-        (protect_hash_of(&pwd), bits)
+        let h = if algo.as_deref() == Some("sha256") { protect_hash_sha256(&pwd) }
+                else { protect_hash_of(&pwd) };
+        (h, bits)
     } else {
         let existing = g.edit.as_ref().map(|sm| sm.protect_hash.clone()).unwrap_or_default();
-        if !existing.is_empty() && protect_hash_of(&pwd) != existing {
+        if !protect_hash_verify(&pwd, &existing) {
             return Err(AppError::validation("密码错误"));
         }
         (String::new(), PROTECT_ALLOW_DEFAULT)

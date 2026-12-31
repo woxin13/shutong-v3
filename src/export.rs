@@ -2,6 +2,7 @@
 
 use crate::error::{AppError, AppResult};
 use crate::model::*;
+use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -399,18 +400,44 @@ fn formula_supported(expr: &str) -> bool {
     depth == 0
 }
 
-#[derive(Debug, Clone, Default, PartialEq)]
+/// V6.4 E1: finite XLSX style set. Original 5 fields keep their order; all new fields
+/// are trailing `#[serde(default)]` so older serialised payloads remain compatible.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct XlsxStyle {
     pub bold: bool,
     pub italic: bool,
     pub color: String,
     pub bg: String,
     pub numfmt: String,
+    #[serde(default)]
+    pub font: String,
+    #[serde(default)]
+    pub font_size: f32,
+    #[serde(default)]
+    pub underline: bool,
+    #[serde(default)]
+    pub align: String,
+    #[serde(default)]
+    pub valign: String,
+    #[serde(default)]
+    pub wrap: bool,
+    #[serde(default)]
+    pub rotation: i32,
+    #[serde(default)]
+    pub border_style: String,
+    #[serde(default)]
+    pub border_width: f32,
+    #[serde(default)]
+    pub border_color: String,
 }
 
 impl XlsxStyle {
     pub fn is_plain(&self) -> bool {
-        !self.bold && !self.italic && self.color.is_empty() && self.bg.is_empty() && self.numfmt.is_empty()
+        !self.bold && !self.italic && !self.underline && !self.wrap
+            && self.color.is_empty() && self.bg.is_empty() && self.numfmt.is_empty()
+            && self.font.is_empty() && self.font_size == 0.0
+            && self.align.is_empty() && self.valign.is_empty() && self.rotation == 0
+            && self.border_style.is_empty() && self.border_width == 0.0 && self.border_color.is_empty()
     }
 }
 
@@ -428,27 +455,71 @@ pub struct XlsxSheet {
     /// 0-based inclusive `[r0,c0,r1,c1]` merges in data coordinates.
     pub merges: Vec<[usize; 4]>,
     pub col_widths: Vec<f64>,
+    /// V6.4 E1: row heights in pt parallel to `rows` (0.0 = default).
+    pub row_heights: Vec<f64>,
     /// `(data_row, col, text)` cell notes.
     pub comments: Vec<(usize, usize, String)>,
     /// `(data_row, col, url, display)` hyperlinks.
     pub links: Vec<(usize, usize, String, Option<String>)>,
 }
 
+/// Conversion constants shared with `io.rs` style sidecar (px ↔ Excel char / pt).
+pub const PX_PER_CHAR_WIDTH: f64 = 7.0;
+pub const PT_PER_PX: f64 = 0.75;
+
 fn rgb_color(s: &str) -> Option<rust_xlsxwriter::Color> {
     let t = s.trim().trim_start_matches('#');
-    if t.len() != 6 { return None; }
+    if t.len() != 6 || !t.bytes().all(|b| b.is_ascii_hexdigit()) { return None; }
     let v = u32::from_str_radix(t, 16).ok()?;
     Some(rust_xlsxwriter::Color::RGB(v))
 }
 
+/// D-64-02: OOXML `<border>` has no width attribute; bucket `0.5..=4.0pt` into `FormatBorder`.
+fn border_kind(style: &str, width: f32) -> Option<rust_xlsxwriter::FormatBorder> {
+    use rust_xlsxwriter::FormatBorder as B;
+    let w = if width <= 0.0 { 0.75 } else { width.clamp(0.5, 4.0) };
+    match style {
+        "dashed" => Some(if w >= 1.5 { B::MediumDashed } else { B::Dashed }),
+        "dotted" => Some(B::Dotted),
+        "solid" | _ if !style.is_empty() => Some(
+            if w <= 0.6 { B::Hair } else if w <= 1.0 { B::Thin }
+            else if w <= 2.0 { B::Medium } else { B::Thick }),
+        _ => None,
+    }
+}
+
+/// V6.4 E1: map the finite style set into a `rust_xlsxwriter::Format`.
 fn xlsx_format(st: &XlsxStyle) -> rust_xlsxwriter::Format {
-    use rust_xlsxwriter::Format;
+    use rust_xlsxwriter::{Format, FormatAlign, FormatUnderline};
     let mut f = Format::new();
     if st.bold { f = f.set_bold(); }
     if st.italic { f = f.set_italic(); }
+    if st.underline { f = f.set_underline(FormatUnderline::Single); }
+    if !st.font.is_empty() && st.font.len() <= 255 { f = f.set_font_name(&st.font); }
+    if (8.0..=36.0).contains(&st.font_size) { f = f.set_font_size(st.font_size); }
     if let Some(c) = rgb_color(&st.color) { f = f.set_font_color(c); }
     if let Some(c) = rgb_color(&st.bg) { f = f.set_background_color(c); }
-    if !st.numfmt.is_empty() { f = f.set_num_format(&st.numfmt); }
+    if !st.numfmt.is_empty() && st.numfmt.len() <= 255 { f = f.set_num_format(&st.numfmt); }
+    match st.align.as_str() {
+        "left" => f = f.set_align(FormatAlign::Left),
+        "center" => f = f.set_align(FormatAlign::Center),
+        "right" => f = f.set_align(FormatAlign::Right),
+        "fill" => f = f.set_align(FormatAlign::Fill),
+        "justify" => f = f.set_align(FormatAlign::Justify),
+        _ => {}
+    }
+    match st.valign.as_str() {
+        "top" => f = f.set_align(FormatAlign::Top),
+        "middle" => f = f.set_align(FormatAlign::VerticalCenter),
+        "bottom" => f = f.set_align(FormatAlign::Bottom),
+        _ => {}
+    }
+    if st.wrap { f = f.set_text_wrap(); }
+    if st.rotation == -45 || (0..=180).contains(&st.rotation) { f = f.set_rotation(st.rotation as i16); }
+    if let Some(b) = border_kind(&st.border_style, st.border_width) {
+        let bc = rgb_color(&st.border_color).unwrap_or_else(|| rust_xlsxwriter::Color::Black);
+        f = f.set_border(b).set_border_color(bc);
+    }
     f
 }
 
@@ -470,7 +541,7 @@ pub fn export_workbook_sheets_typed(path: &Path, sheets: &[XlsxSheet], title: &s
             ws.write_string_with_format(0, c as u16, safe_cell(h), &header).map_err(|e| AppError::io(e.to_string()))?;
         }
         for (c, w) in sh.col_widths.iter().enumerate() {
-            let _ = ws.set_column_width(c as u16, *w);
+            if *w > 0.0 && w.is_finite() { let _ = ws.set_column_width(c as u16, *w); }
         }
         for m in &sh.merges {
             if m[0] <= m[2] && m[1] <= m[3] {
@@ -480,6 +551,9 @@ pub fn export_workbook_sheets_typed(path: &Path, sheets: &[XlsxSheet], title: &s
         let plain = Format::new();
         for (r, row) in sh.rows.iter().enumerate() {
             let er = (r + offset) as u32;
+            if let Some(&h) = sh.row_heights.get(r) {
+                if h > 0.0 && h.is_finite() { let _ = ws.set_row_height(er, h); }
+            }
             for (c, cell) in row.iter().enumerate() {
                 let ec = c as u16;
                 let st = sh.styles.get(r).and_then(|x| x.get(c)).cloned().unwrap_or_default();

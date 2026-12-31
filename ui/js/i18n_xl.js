@@ -204,6 +204,9 @@ export const DICT_XL = {
     'xl.spark_theme': '配色主题', 'xl.spark_theme_none': '默认（自定义色）',
     'xl.spark_theme_blue': '蓝', 'xl.spark_theme_green': '绿', 'xl.spark_theme_orange': '橙',
     'xl.spark_theme_red': '红', 'xl.spark_theme_gray': '灰', 'xl.spark_theme_gradient': '渐变',
+    /* V6.4 A lane: E1 unsupported scope / E3 SHA-256 opt-in */
+    'xl.xlsx_style_unsupported': '部分 XLSX 样式不支持往返',
+    'xl.protect_sha256_note': '新密码以 SHA-256 存储，旧密码仍可解锁',
   },
   en: {
     'xl.tab_file': 'File', 'xl.tab_home': 'Home', 'xl.tab_insert': 'Insert', 'xl.tab_draw': 'Draw', 'xl.tab_page': 'Page Layout',
@@ -407,5 +410,8 @@ export const DICT_XL = {
     'xl.spark_theme': 'Color Theme', 'xl.spark_theme_none': 'Default (custom color)',
     'xl.spark_theme_blue': 'Blue', 'xl.spark_theme_green': 'Green', 'xl.spark_theme_orange': 'Orange',
     'xl.spark_theme_red': 'Red', 'xl.spark_theme_gray': 'Gray', 'xl.spark_theme_gradient': 'Gradient',
+    /* V6.4 A lane: E1 unsupported scope / E3 SHA-256 opt-in */
+    'xl.xlsx_style_unsupported': 'Some XLSX styles are not round-tripped',
+    'xl.protect_sha256_note': 'New passwords use SHA-256; legacy passwords still unlock',
   },
 };

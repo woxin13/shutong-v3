@@ -316,6 +316,15 @@ pub fn build_doc(inner: &AppInner) -> Value {
         }).collect();
         if let Some(obj) = doc.as_object_mut() {
             obj.insert("workbook".to_string(), json!({ "activeSheet": inner.workbook.active, "sheets": sheets }));
+            // V6.4 E3: mirror active-sheet protection at the top level so single-sheet-style
+            // readers and round-trip checks see the same 8/64-digit hash.
+            if let Some(sm) = inner.workbook.sheets.get(inner.workbook.active) {
+                if sm.protected { obj.insert("protected".to_string(), json!(true)); }
+                if !sm.protect_hash.is_empty() { obj.insert("protect_hash".to_string(), json!(sm.protect_hash)); }
+                if sm.protect_allow != crate::model::PROTECT_ALLOW_DEFAULT {
+                    obj.insert("protect_allow".to_string(), json!(sm.protect_allow));
+                }
+            }
         }
     } else {
         // Single-sheet path: only emit additive sheet annotation / V5.4+ blocks when non-empty.
@@ -532,10 +541,13 @@ fn sheet_from_doc(v: &Value) -> Option<sheet::SheetModel> {
     Some(sm)
 }
 
-/// V6.2 E1: accept only 8 lowercase hex digits; anything else means "no password".
+/// V6.2 E1 / V6.4 E3: accept 8-digit FNV-1a or 64-digit SHA-256 lowercase hex;
+/// anything else means "no password". Length is resolved by `protect_hash_verify`.
 fn parse_protect_hash(v: Option<&Value>) -> String {
     let s = v.and_then(|x| x.as_str()).unwrap_or("");
-    if s.len() == 8 && s.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()) {
+    if (s.len() == 8 || s.len() == 64)
+        && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
         s.to_string()
     } else {
         String::new()
@@ -815,6 +827,19 @@ pub fn open_from_doc(inner: &mut AppInner, doc: &Value, project_path: &str, data
                         .collect()
                 };
                 inner.workbook = crate::state::WorkbookModel { sheets: models, names, active, colors };
+                // V6.4 E3: projects may carry single-sheet protection keys at the top level
+                // alongside a `workbook` block; apply them to the active sheet when absent there.
+                if let Some(first) = inner.workbook.sheets.get_mut(active) {
+                    if !first.protected && first.protect_hash.is_empty() {
+                        if let Some(p) = doc.get("protected").and_then(|v| v.as_bool()) {
+                            first.protected = p;
+                        }
+                        let ph = parse_protect_hash(doc.get("protect_hash"));
+                        if !ph.is_empty() { first.protect_hash = ph; }
+                        let pa = parse_protect_allow(doc.get("protect_allow"));
+                        if pa != crate::model::PROTECT_ALLOW_DEFAULT { first.protect_allow = pa; }
+                    }
+                }
                 inner.edit = Some(inner.workbook.sheets[active].clone());
             }
         }

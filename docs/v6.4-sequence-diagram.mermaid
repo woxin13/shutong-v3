@@ -1,0 +1,47 @@
+sequenceDiagram
+  autonumber
+  participant U as 用户/CDP
+  participant XL as ui/js/editor/{editor,xl/*}.js
+  participant R as src/{export,io,state,model,cmd}.rs
+  participant D as draw.js + cdr/*
+  participant P as #draw-print-output
+
+  Note over U,R: A 线 — E1 XLSX 样式有限往返
+  U->>XL: export_workbook_xlsx / export_edited(fmt=xlsx)
+  XL->>R: invoke('export_workbook_xlsx')
+  R->>R: xlsx_sheet_from_model(CellStyle 全字段+col/row_heights)
+  R->>R: export_workbook_sheets_typed → xlsx_format(FormatBorder 分桶)+set_row_height
+  R-->>U: .xlsx（xl/styles.xml + sheet1.xml 含有限样式）
+  U->>XL: importFile(styled.xlsx)
+  XL->>R: invoke('import_file')
+  R->>R: read_xlsx_styled = read_xlsx(calamine) + zip 扫 styles.xml/sheet*.xml
+  R->>R: 失败降级空侧车；unsupported 计数；pending_xlsx_styles 暂存
+  R->>R: editor_open → open_sheet → 最低优先级守卫填 styles/merges/col_widths/row_heights
+  R-->>XL: EditorMeta + warnings；__editor.xlsxStyleRoundTrip() 只读摘要
+
+  Note over U,R: A 线 — E2 切片器×透视 / E3 双格式哈希
+  U->>XL: 点击 .v63-slicer__val（多选）
+  XL->>R: editor_slicer_select（AUTOFILTER 守卫 + 一步撤销）
+  R-->>XL: EditorPatch.slicers
+  XL->>XL: applyFilterChange → syncSlicerFilterState → filterState.recompute
+  XL->>XL: refreshPivotFromSlicers → slicerFilteredRows(稀疏交集) → buildPivot
+  XL->>XL: renderPivotView + slicerCards.sync(徽标)；filterState 语义不变
+  U->>XL: 新设保护密码（algo:'sha256'）
+  XL->>R: editor_sheet_protect(on,true,password,allow,algo='sha256')
+  R->>R: protect_hash_sha256 → 64 位小写 hex（旧调用仍 FNV 8 位）
+  U->>XL: 旧 8 位工程解锁
+  XL->>R: editor_sheet_protect(on,false,password)
+  R->>R: protect_hash_verify 按 len 8/64 识别；空 stored 放行；其余拒绝
+
+  Note over U,P: B 线 — D1 拼版预览 / D2 PowerClip / D3 标注避让
+  U->>D: 文件→打印预览（拼版）→ #v64-print-preview（挂 body）
+  D->>D: CdrPrintPreview.build → parseRange + CdrTableStyles.reflow(ctx)
+  D->>P: render 写 #draw-print-output；拼版格 cloneNode(true) 同源
+  U->>D: window.print() → @media print 仅显 #draw-print-output
+  U->>D: object popover → PowerClip 置入（4 类容器）
+  D->>D: CdrPowerClip.create → snapshot → children 归一 + clipOf → commitHistory
+  D->>D: drawShape / buildSvg → CdrPowerClip.geometry 单源 clip/clipPath
+  D-->>U: PNG/JPEG/SVG/PDF 四格式一致
+  U->>D: 拖动 callout-lead 端点（非 Alt）
+  D->>D: CdrCallouts.anchorSnap → avoidLead(≤12 折点) → geometry(sh, ctx)
+  D->>D: renderCanvas / renderSvg 同源；commitHistory 一步撤销

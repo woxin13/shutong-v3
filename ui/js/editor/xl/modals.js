@@ -138,7 +138,8 @@ export function openProtectModal(ctx = {}) {
     h('div', { style: { margin: '10px 0 4px', fontWeight: 600 } }, t('xl.protect_allow_title')),
     h('div', { class: 'xl-checks', dataset: { act: 'protect-allow-list' } },
       checks.map(({ bit, inp }) => h('label', {}, inp, ' ' + labels[bit]))),
-    h('p', { style: { margin: '10px 0 0', fontWeight: 600, color: 'var(--xl-error)' } }, t('xl.protect_note')));
+    h('p', { style: { margin: '10px 0 0', fontWeight: 600, color: 'var(--xl-error)' } }, t('xl.protect_note')),
+    h('p', { class: 'xl-protect-algo-note' }, t('xl.protect_sha256_note')));
   openModal({
     title: t('xl.protect_title'), body, size: 'sm',
     buttons: [

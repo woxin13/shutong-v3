@@ -71,6 +71,96 @@ export function syncSlicerFilterState(slicers = [], filterState, rowsData = []) 
   return filterState;
 }
 
+/* ---- V6.4 E2: independent derived pivot-input layer (no filterState writes) ---- */
+
+/** 1-based source columns participating in a pivot spec's row / col / filter dimensions. */
+export function pivotDimCols(spec, cols = []) {
+  const out = new Set();
+  if (!spec || typeof spec !== 'object') return out;
+  const resolve = (f) => {
+    const n = Number(f);
+    if (Number.isFinite(n) && n >= 1) return Math.floor(n);
+    if (typeof f === 'string') {
+      const idx = (Array.isArray(cols) ? cols : []).indexOf(f);
+      return idx >= 0 ? idx + 1 : 0;
+    }
+    return 0;
+  };
+  for (const key of ['rowFields', 'colFields']) {
+    if (Array.isArray(spec[key])) {
+      for (const f of spec[key]) { const c = resolve(f); if (c) out.add(c); }
+    }
+  }
+  if (Array.isArray(spec.filters)) {
+    for (const flt of spec.filters) { const c = resolve(flt && flt.field); if (c) out.add(c); }
+  }
+  return out;
+}
+
+/** Slicers whose column matches a pivot dimension and whose selection is a real subset. */
+export function activeSlicerCols(slicers = [], rowsData = [], spec = null, cols = []) {
+  const dims = pivotDimCols(spec, cols);
+  const active = [];
+  for (const sp of slicers || []) {
+    const col = Number(sp && sp.col);
+    if (!col || !dims.has(col)) continue;
+    const all = uniqueValues(rowsData, col);
+    const sel = Array.isArray(sp && sp.selected) && sp.selected.length ? sp.selected : all;
+    if (all.length && sel.length < all.length) active.push(sp);
+  }
+  return active;
+}
+
+/**
+ * V6.4 E2: sparse pivot-input derivation of the exact same length as `rowsData`.
+ * Matching rows keep their original object (row index & `source` never drift);
+ * non-matching source rows become `null` so `buildPivot` skips them.
+ * Multiple matching slicers intersect (AND); clearing/all-selecting restores all rows.
+ * `filterState.filters` is never read or written here.
+ */
+export function slicerFilteredRows(rowsData = [], slicers = [], spec = null, cols = []) {
+  const rows = Array.isArray(rowsData) ? rowsData : [];
+  const active = activeSlicerCols(slicers, rows, spec, cols);
+  if (!active.length) return rows.slice();
+  const src = (spec && spec.source) || { r0: 1, c0: 1, r1: rows.length, c1: (cols || []).length };
+  const r0 = Math.max(1, Number(src.r0) || 1);
+  const r1 = Math.min(rows.length, Number(src.r1) || rows.length);
+  const checks = active.map((sp) => ({
+    col: Number(sp.col),
+    set: new Set(Array.isArray(sp.selected) && sp.selected.length ? sp.selected.map(String) : []),
+  }));
+  return rows.map((row, i) => {
+    const r = i + 1;
+    if (r <= r0 || r > r1) return row;
+    const cells = row && row.cells ? row.cells : [];
+    for (const ck of checks) {
+      if (!ck.set.has(String(cells[ck.col - 1] ?? ''))) return null;
+    }
+    return row;
+  });
+}
+
+/** Cross-counts of each slicer's values against the pivot input excluding its own card. */
+export function pivotBadgeCounts(rowsData = [], slicers = [], spec = null, cols = []) {
+  const out = new Map();
+  const dims = pivotDimCols(spec, cols);
+  const sparse = slicerFilteredRows(rowsData, slicers, spec, cols);
+  for (const sp of slicers || []) {
+    const col = Number(sp && sp.col);
+    if (!col) continue;
+    const counts = new Map();
+    for (const v of uniqueValues(rowsData, col)) counts.set(v, 0);
+    if (!dims.has(col)) continue; // non-dimension cards keep filterState-based counts
+    for (const row of sparse) {
+      if (!row || !row.cells) continue;
+      const v = String(row.cells[col - 1] ?? '');
+      counts.set(v, (counts.get(v) || 0) + 1);
+    }
+    out.set(String(sp.id || col), counts);
+  }
+  return out;
+}
+
 /** Build one `.v63-slicer` card element for a `SlicerSpec`. */
 function buildCard(sp, counts, ctx, index) {
   const id = String(sp.id || '');

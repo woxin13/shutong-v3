@@ -476,7 +476,7 @@ export function makeActions(ctx = {}) {
       const st = get();
       if (st.protected) { toast(t('xl.protect_done'), 'info'); return; }
       openProtectModal({ onConfirm: ({ password, allow }) => {
-        wrapPromise(patchCall('editor_sheet_protect', { on: true, password: String(password || ''), allow: Number(allow) || 0 }), (pt) => {
+        wrapPromise(patchCall('editor_sheet_protect', { on: true, password: String(password || ''), allow: Number(allow) || 0, algo: 'sha256' }), (pt) => {
           ctx.setProtected?.(true, pt && pt.protect_allow !== undefined ? pt.protect_allow : allow);
           ctx.syncDisabled?.();
           toast(t('xl.protect_done'), 'ok');

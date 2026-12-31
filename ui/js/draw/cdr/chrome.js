@@ -57,6 +57,8 @@ export function menuSpecs(ctx) {
       { key: 'draw.export_svg', run: () => ctx.exportImage('svg') },
       { key: 'draw.export_jpg', run: () => ctx.exportImage('jpg') },
       { key: 'draw.export_pdf', run: () => ctx.exportImage('pdf') },
+      { sep: true },
+      { key: 'cdr.print_preview_title', run: () => ctx.openPrintPreview(true) },
       { sep: true, fileActions: true },
     ],
     edit: [
@@ -114,6 +116,7 @@ export function menuSpecs(ctx) {
       { key: 'cdr.mi_align', run: () => ctx.switchDocker('align') },
       { sep: true },
       { key: 'cdr.mi_callout_sub', sub: 'callout' },
+      { key: 'cdr.mi_powerclip_sub', sub: 'powerclip' },
       { key: 'cdr.mi_fill_dialog', run: () => ctx.openFillDialog() },
       { sep: true },
       { key: 'cdr.mi_transform', run: () => ctx.switchDocker('transform') },

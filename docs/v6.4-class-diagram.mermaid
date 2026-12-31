@@ -1,0 +1,144 @@
+classDiagram
+  class XlsxStyle {
+    +bool bold
+    +bool italic
+    +String color
+    +String bg
+    +String numfmt
+    +String font
+    +f32 font_size
+    +bool underline
+    +String align
+    +String valign
+    +bool wrap
+    +i32 rotation
+    +String border_style
+    +f32 border_width
+    +is_plain() bool
+  }
+  class XlsxSheet {
+    +String name
+    +Vec~XlsxValue~ rows
+    +Vec~Vec~XlsxStyle~~ styles
+    +Vec~f64~ col_widths
+    +Vec~f64~ row_heights
+    +Vec~[usize;4]~ merges
+  }
+  class XlsxStyleSheet {
+    +String sheet
+    +Vec~Vec~CellStyle~~ styles
+    +Vec~[usize;4]~ merges
+    +Vec~f64~ col_widths
+    +Vec~f64~ row_heights
+    +Vec~String~ unsupported
+  }
+  class CellStyle {
+    +String font
+    +f32 font_size
+    +String align
+    +String valign
+    +bool wrap
+    +bool underline
+    +i32 text_rotation
+    +String border_style
+    +f32 border_width
+  }
+  class ExportApi {
+    <<module: src/export.rs>>
+    +xlsx_format(st XlsxStyle) Format
+    +export_workbook_sheets_typed(path, sheets, title) u64
+  }
+  class IoApi {
+    <<module: src/io.rs>>
+    +read_xlsx(path) Vec~RawTable~
+    +read_xlsx_styled(path) Tuple
+    +read_file(path, warnings) Vec~RawTable~
+  }
+  class AppInner {
+    <<module: src/state.rs>>
+    +Vec~XlsxStyleSheet~ pending_xlsx_styles
+    +apply_pending_sheet_annotations()
+  }
+  class ModelApi {
+    <<module: src/model.rs>>
+    +protect_hash_of(pwd) String
+    +protect_hash_sha256(pwd) String
+    +protect_hash_verify(pwd, stored) bool
+  }
+  class CmdApi {
+    <<module: src/cmd.rs>>
+    +export_workbook_xlsx(dir, base_name) ExportOut
+    +import_file(path) ImportResult
+    +editor_sheet_protect(on, password, allow, algo) EditorPatch
+    +editor_open() EditorMeta
+  }
+  class XlSlicer {
+    <<module: xl/slicer.js>>
+    +MAX_SLICERS
+    +cardCounts(sp, rows, filterState) Map
+    +pivotDimCols(spec) Set
+    +slicerFilteredRows(rows, slicers, spec) Array
+    +syncSlicerFilterState(slicers, filterState, rows)
+    +mount(ctx)
+  }
+  class EditorState {
+    <<module: editor/editor.js>>
+    +filterState Object
+    +pivotState Object
+    +slicers Array
+    +applyFilterChange()
+    +refreshPivotFromSlicers()
+  }
+  class CdrPrintPreview {
+    <<module: cdr/print_preview.js (new)>>
+    +build(opts, ctx) Object
+    +render(opts, ctx) Element
+    +parseRange(range, pageCount) Array
+    +mount(ctx)
+  }
+  class CdrPowerClip {
+    <<module: cdr/powerclip.js (new)>>
+    +geometry(sh) Object
+    +create(kind, ids, ctx) Shape
+    +extract(id, ctx) Array
+    +enterEdit(id, ctx)
+    +exitEdit(ctx)
+    +mount(ctx)
+  }
+  class CdrCallouts {
+    <<module: cdr/callouts.js>>
+    +geometry(sh, ctx) Object
+    +anchorSnap(pt, ctx) Object
+    +avoidLead(points, ctx) Array
+    +renderCanvas(c, sh, ctx)
+    +renderSvg(sh, ctx, opts)
+  }
+  class DrawState {
+    <<module: draw/draw.js>>
+    +Array~Shape~ shapes
+    +Array~Page~ pages
+    +Object snapCfg
+    +snapshot() String
+    +commitHistory(before)
+    +drawShape(c, sh)
+    +buildSvg(grid, transparent)
+    +cdrCtx Object
+  }
+
+  XlsxStyle *-- XlsxSheet : styles[][]
+  XlsxStyleSheet *-- AppInner : pending_xlsx_styles[]
+  CellStyle *-- XlsxStyleSheet : styles[][]
+  ExportApi --> XlsxStyle : format
+  ExportApi --> XlsxSheet : typed export
+  IoApi --> XlsxStyleSheet : zip/xml sidecar
+  CmdApi --> ExportApi : export_workbook_xlsx
+  CmdApi --> IoApi : import_file
+  CmdApi --> AppInner : pending sidecar
+  CmdApi --> ModelApi : SHA-256 / verify
+  XlSlicer --> EditorState : derived pivot input
+  EditorState --> XlSlicer : filterState sync
+  CdrPrintPreview --> DrawState : reflow + #draw-print-output
+  CdrPowerClip --> DrawState : clip geometry + children
+  DrawState --> CdrPowerClip : drawShape / buildSvg clip
+  CdrCallouts --> DrawState : anchorSnap / avoidLead
+  DrawState --> CdrCallouts : geometry(sh, ctx)

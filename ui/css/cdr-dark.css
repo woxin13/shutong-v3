@@ -575,3 +575,25 @@ body.cdr .v63-os-tree .v62-style-actions .draw-sel {
   border-color: var(--cdr-line); background: var(--cdr-input-bg); color: var(--cdr-text);
 }
 body.cdr .v63-os-prefix { color: var(--cdr-accent); }
+
+/* ---------- ⑩ V6.4 D1/D2/D3: imposition preview, PowerClip submenu, avoid radius ---------- */
+body.cdr #v64-print-preview {
+  background: var(--cdr-panel-2); color: var(--cdr-text); border-color: var(--cdr-line);
+  border-radius: 2px; backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+body.cdr .v64-pp-head { border-bottom-color: var(--cdr-line); color: var(--cdr-text); }
+body.cdr .v64-pp-bar .draw-label { color: var(--cdr-text-dim); }
+body.cdr .v64-pp-bar .draw-sel, body.cdr .v64-pp-bar .draw-text, body.cdr .v64-pp-bar .draw-num {
+  border-color: var(--cdr-line); background: var(--cdr-input-bg); color: var(--cdr-text); border-radius: 2px;
+}
+body.cdr .v64-pp-info { color: var(--cdr-text-dim); }
+body.cdr .v64-print-grid { border-top-color: var(--cdr-line); }
+body.cdr .v64-print-tile { border-color: var(--cdr-line); border-radius: 2px; background: #ffffff; color: #0f172a; }
+body.cdr #v64-callout-avoid { border-color: var(--cdr-line); background: var(--cdr-input-bg); color: var(--cdr-text); border-radius: 2px; }
+body.cdr .v63-menu-sub .v64-pc-btn {
+  display: flex; align-items: center; gap: 6px; width: 100%; height: 24px; padding: 0 6px;
+  border: 1px solid transparent; border-radius: 2px; background: none;
+  color: var(--cdr-text); font: 11px/1.2 var(--font-ui); text-align: left; cursor: pointer;
+}
+body.cdr .v63-menu-sub .v64-pc-btn:hover { background: var(--cdr-btn-hover); border-color: var(--cdr-line); }
+body.cdr .v63-menu-sub .v64-pc-btn.is-dim { opacity: .45; }

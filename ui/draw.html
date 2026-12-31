@@ -56,6 +56,7 @@
           <option value="fit" data-i18n="cdr.zoom_fit"></option>
         </select>
         <span class="cdr-prop-sep"></span>
+        <button class="dbtn dbtn--sm" id="v64-prop-print-preview" type="button" data-i18n="cdr.print_preview_title" data-i18n-title="cdr.print_preview_title"></button>
         <button class="dbtn dbtn--sm" id="v54-snap-btn" type="button" data-i18n="cdr.mi_snap_settings" data-i18n-title="cdr.mi_snap_settings"></button>
       </div>
       <div class="cdr-props" data-state="single" hidden>
@@ -366,6 +367,12 @@
             <input type="number" id="v54-snap-size" class="draw-num" min="2" max="100" step="1" value="10" title="网格吸附步长（2–100 px）">
             <span class="draw-label">px</span>
           </div>
+          <div class="draw-row">
+            <span class="draw-label" data-i18n="cdr.callout_avoid_label"></span>
+            <input type="number" id="v64-callout-avoid" class="draw-num" min="0" max="80" step="1" value="0" title="0..80 px">
+            <span class="draw-label">px</span>
+          </div>
+          <div class="draw-hint small dim" data-i18n="cdr.callout_avoid_hint"></div>
           <div class="draw-hint small dim">按住 Alt 拖动可临时绕过吸附；总开关见「视图 → 吸附与智能对齐」。</div>
         </div>
         <div class="draw-group" id="grp-export" data-docker="properties">
@@ -1077,6 +1084,33 @@
       <button class="dbtn dbtn--sm dbtn--primary" id="v63-fill-apply" type="button" data-i18n="cdr.ok"></button>
     </div>
   </div>
+  <div class="v64-print-preview" id="v64-print-preview" hidden>
+    <div class="v64-pp-head">
+      <b data-i18n="cdr.print_preview_title"></b>
+      <span class="grow"></span>
+      <button class="dbtn dbtn--sm" id="v64-pp-close" type="button" data-i18n="cdr.cancel"></button>
+    </div>
+    <div class="v64-pp-bar">
+      <span class="draw-label" data-i18n="cdr.print_preview_imposition"></span>
+      <select id="v64-pp-imposition" class="draw-sel">
+        <option value="1" data-i18n="cdr.print_preview_imp_1"></option>
+        <option value="2" data-i18n="cdr.print_preview_imp_2"></option>
+        <option value="4" data-i18n="cdr.print_preview_imp_4"></option>
+        <option value="6" data-i18n="cdr.print_preview_imp_6"></option>
+        <option value="9" data-i18n="cdr.print_preview_imp_9"></option>
+      </select>
+      <span class="draw-label" data-i18n="cdr.print_preview_range"></span>
+      <input id="v64-pp-range" class="draw-text" type="text" value="all">
+      <span class="draw-label" data-i18n="cdr.print_preview_zoom"></span>
+      <input id="v64-pp-zoom" class="draw-num" type="number" min="25" max="200" step="5" value="100">
+      <span class="mono">%</span>
+      <span class="v64-pp-info" id="v64-pp-info"></span>
+      <span class="grow"></span>
+      <button class="dbtn dbtn--sm dbtn--primary" id="v64-pp-print" type="button" data-i18n="cdr.print_preview_print"></button>
+    </div>
+    <div class="v64-print-grid" id="v64-print-grid"></div>
+  </div>
+  <div id="draw-print-output"></div>
   <script type="module" src="js/draw/draw.js"></script>
 </body>
 </html>

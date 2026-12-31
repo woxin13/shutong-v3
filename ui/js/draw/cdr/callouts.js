@@ -110,9 +110,230 @@ function arrowPolygon(tipX, tipY, fromX, fromY, size) {
   ];
 }
 
-/** Single-source geometry: both Canvas and SVG renderers consume `ops` verbatim. */
-export function geometry(sh) {
+/* ------------------------------------------------------------------ V6.4 D3: anchor snap & leader avoidance */
+const SNAP_TOL = 8;
+const MAX_AVOID_POINTS = 12;
+
+function bboxOfShape(sh, ctx) {
+  if (ctx && typeof ctx.boxOf === 'function') {
+    try { return ctx.boxOf(sh); } catch { /* fall through */ }
+  }
+  const x = num(sh && sh.x), y = num(sh && sh.y);
+  if ((sh && sh.type === 'ellipse') && sh.rx !== undefined) {
+    return { x: num(sh.cx) - num(sh.rx), y: num(sh.cy) - num(sh.ry),
+      w: 2 * Math.abs(num(sh.rx)), h: 2 * Math.abs(num(sh.ry)) };
+  }
+  if (sh && ['line', 'arrow', 'darrow'].includes(sh.type)) {
+    const x0 = Math.min(num(sh.x1), num(sh.x2)), x1 = Math.max(num(sh.x1), num(sh.x2));
+    const y0 = Math.min(num(sh.y1), num(sh.y2)), y1 = Math.max(num(sh.y1), num(sh.y2));
+    return { x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0) };
+  }
+  return { x, y, w: Math.max(1, num(sh && sh.w)), h: Math.max(1, num(sh && sh.h)) };
+}
+
+function collectCandidates(kind, pt, ctx, tol) {
+  const out = [];
+  const cfg = (ctx && ctx.snapCfg) || {};
+  const shapes = (ctx && (ctx.shapesRef || ctx.shapes)) || [];
+  const exclude = ctx && ctx.excludeId;
+  const add = (x, y, k) => {
+    const d = Math.hypot(x - pt.x, y - pt.y);
+    if (d <= tol) out.push({ x, y, kind: k, d });
+  };
+  const dims = (ctx && ctx.dimensions) || { W: 1600, H: 1000 };
+  const W = num(dims.W, 1600), H = num(dims.H, 1000);
+
+  if (kind === 'object') {
+    if (cfg.objects === false) return out;
+    for (const sh of shapes) {
+      if (!sh || sh.visible === false || (exclude && sh.id === exclude)) continue;
+      const b = bboxOfShape(sh, ctx);
+      const x0 = b.x, y0 = b.y, x1 = b.x + b.w, y1 = b.y + b.h;
+      add(x0, y0, 'object'); add(x1, y0, 'object'); add(x1, y1, 'object'); add(x0, y1, 'object');
+      add((x0 + x1) / 2, y0, 'object'); add((x0 + x1) / 2, y1, 'object');
+      add(x0, (y0 + y1) / 2, 'object'); add(x1, (y0 + y1) / 2, 'object');
+      // Closest point on each boundary edge for exact boundary alignment.
+      add(clamp(pt.x, x0, x1), y0, 'object'); add(clamp(pt.x, x0, x1), y1, 'object');
+      add(x0, clamp(pt.y, y0, y1), 'object'); add(x1, clamp(pt.y, y0, y1), 'object');
+    }
+  } else if (kind === 'node') {
+    if (cfg.nodes === false) return out;
+    for (const sh of shapes) {
+      if (!sh || sh.visible === false || (exclude && sh.id === exclude)) continue;
+      if (Array.isArray(sh.nodes)) for (const n of sh.nodes) if (n) add(num(n.x), num(n.y), 'node');
+      if (Array.isArray(sh.points)) for (const p of sh.points) if (Array.isArray(p)) add(num(p[0]), num(p[1]), 'node');
+      if (sh.type === 'polygon' || sh.type === 'star') {
+        const b = bboxOfShape(sh, ctx), cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+        const rx = b.w / 2, ry = b.h / 2, n = clamp(Math.round(num(sh.n, 6)), 3, 24);
+        const count = sh.type === 'star' ? n * 2 : n;
+        for (let i = 0; i < count; i++) {
+          const ang = -Math.PI / 2 + (i * Math.PI * 2) / count;
+          const k = sh.type === 'star' && i % 2 === 1 ? clamp(num(sh.inner, 0.45), 0.1, 0.95) : 1;
+          add(cx + Math.cos(ang) * rx * k, cy + Math.sin(ang) * ry * k, 'node');
+        }
+      }
+      if (sh.type === 'line' || sh.type === 'arrow' || sh.type === 'darrow') {
+        add(num(sh.x1), num(sh.y1), 'node'); add(num(sh.x2), num(sh.y2), 'node');
+      }
+    }
+  } else if (kind === 'page') {
+    add(W / 2, H / 2, 'page');
+    add(0, 0, 'page'); add(W, 0, 'page'); add(W, H, 'page'); add(0, H, 'page');
+    add(W / 2, 0, 'page'); add(W / 2, H, 'page'); add(0, H / 2, 'page'); add(W, H / 2, 'page');
+  } else if (kind === 'guide') {
+    if (cfg.guides === false) return out;
+    const guides = (ctx && (ctx.userGuidesRef || ctx.userGuides)) || [];
+    for (const g of guides) {
+      if (!g || g.visible === false) continue;
+      const pos = num(g.pos, NaN);
+      if (!Number.isFinite(pos)) continue;
+      if (g.axis === 'x') add(pos, pt.y, 'guide');
+      else if (g.axis === 'y') add(pt.x, pos, 'guide');
+    }
+  }
+  return out;
+}
+
+/**
+ * Pure anchor snap with fixed priority objects → nodes → page → guides.
+ * Alt or snapOn===false returns the original point with kind 'none'.
+ */
+export function anchorSnap(pt, ctx = {}) {
+  const p = { x: num(pt && pt.x), y: num(pt && pt.y) };
+  const c = ctx || {};
+  if (c.alt || c.snapEnabled === false) return { ...p, kind: 'none' };
+  const tol = clamp(num(c.snapTol, SNAP_TOL), 1, 40);
+  for (const kind of ['object', 'node', 'page', 'guide']) {
+    const cands = collectCandidates(kind, p, c, tol);
+    if (!cands.length) continue;
+    let best = cands[0];
+    for (const q of cands) if (q.d < best.d - 1e-6) best = q;
+    return { x: best.x, y: best.y, kind };
+  }
+  return { ...p, kind: 'none' };
+}
+
+function segRectHit(a, b, r) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  let t0 = 0, t1 = 1;
+  const clip = (p, q) => {
+    if (Math.abs(p) < 1e-9) return q >= 0;
+    const t = q / p;
+    if (p < 0) { if (t > t1) return false; if (t > t0) t0 = t; }
+    else { if (t < t0) return false; if (t < t1) t1 = t; }
+    return true;
+  };
+  if (!clip(-dx, a.x - r.x) || !clip(dx, r.x + r.w - a.x)
+    || !clip(-dy, a.y - r.y) || !clip(dy, r.y + r.h - a.y)) return null;
+  return t0;
+}
+
+function orient(a, b, c) {
+  return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+}
+function segsCross(a, b, c, d) {
+  const o1 = orient(a, b, c), o2 = orient(a, b, d);
+  const o3 = orient(c, d, a), o4 = orient(c, d, b);
+  return ((o1 > 1e-6 && o2 < -1e-6) || (o1 < -1e-6 && o2 > 1e-6))
+    && ((o3 > 1e-6 && o4 < -1e-6) || (o3 < -1e-6 && o4 > 1e-6));
+}
+function pathSelfCrosses(pts) {
+  for (let i = 1; i < pts.length - 1; i++) {
+    for (let j = i + 2; j < pts.length - 1; j++) {
+      if (segsCross(pts[i - 1], pts[i], pts[j], pts[j + 1])) return true;
+    }
+  }
+  return false;
+}
+
+function obstacleBoxes(ctx, radius) {
+  const c = ctx || {};
+  const shapes = c.obstacles || c.shapesRef || c.shapes || [];
+  const exclude = c.excludeId;
+  const boxes = [];
+  for (const sh of shapes) {
+    if (!sh || sh.visible === false || (exclude && sh.id === exclude) || sh.type === 'callout') continue;
+    const b = bboxOfShape(sh, c);
+    if (b.w < 1 || b.h < 1) continue;
+    boxes.push({ x: b.x - radius, y: b.y - radius, w: b.w + radius * 2, h: b.h + radius * 2 });
+  }
+  return boxes;
+}
+
+function detourFor(a, b, r, side) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const horizontal = Math.abs(dx) >= Math.abs(dy);
+  if (horizontal) {
+    const y = side > 0 ? r.y + r.h : r.y;
+    const x0 = clamp(a.x, r.x - 4, r.x + r.w + 4);
+    const x1 = clamp(b.x, r.x - 4, r.x + r.w + 4);
+    return [
+      { x: x0, y },
+      { x: x1, y },
+    ];
+  }
+  const x = side > 0 ? r.x + r.w : r.x;
+  const y0 = clamp(a.y, r.y - 4, r.y + r.h + 4);
+  const y1 = clamp(b.y, r.y - 4, r.y + r.h + 4);
+  return [
+    { x, y: y0 },
+    { x, y: y1 },
+  ];
+}
+
+/**
+ * Pure leader avoidance: detour around overlapping object boxes with minimum spacing `radius`.
+ * Returns the original points verbatim when radius === 0 or Alt is held (V6.3 equivalence).
+ * Waypoint count is capped at 12 and adjacent-segment self-crossings are rejected.
+ */
+export function avoidLead(points, ctx = {}) {
+  const c = ctx || {};
+  const r = clamp(num(c.calloutAvoidRadius, 0), 0, 80);
+  if (r <= 0 || c.alt || !Array.isArray(points) || points.length < 2) return points;
+  const start = { x: num(points[0] && points[0].x), y: num(points[0] && points[0].y) };
+  const goal = { x: num(points[points.length - 1] && points[points.length - 1].x),
+    y: num(points[points.length - 1] && points[points.length - 1].y) };
+  const boxes = obstacleBoxes(c, r);
+  if (!boxes.length) return points;
+  const out = [start];
+  let cur = start;
+  for (let guard = 0; guard < 4; guard++) {
+    let best = null;
+    for (const box of boxes) {
+      const t = segRectHit(cur, goal, box);
+      if (t !== null && (!best || t < best.t)) best = { t, box };
+    }
+    if (!best || out.length >= MAX_AVOID_POINTS - 2) break;
+    const rbox = best.box;
+    let chosen = null;
+    // Choose the shorter side first, test both sides for self-intersection.
+    const sides = Math.abs(cur.x - (rbox.x + rbox.w / 2)) >= Math.abs(cur.y - (rbox.y + rbox.h / 2))
+      ? [cur.y < rbox.y + rbox.h / 2 ? -1 : 1, cur.y < rbox.y + rbox.h / 2 ? 1 : -1]
+      : [cur.x < rbox.x + rbox.w / 2 ? -1 : 1, cur.x < rbox.x + rbox.w / 2 ? 1 : -1];
+    for (const side of sides) {
+      const cand = detourFor(cur, goal, rbox, side);
+      const trial = out.concat(cand, [goal]);
+      if (!pathSelfCrosses(trial)) { chosen = cand; break; }
+    }
+    if (!chosen) break;
+    for (const p of chosen) if (out.length < MAX_AVOID_POINTS - 1) out.push(p);
+    cur = out[out.length - 1];
+    if (Math.hypot(cur.x - goal.x, cur.y - goal.y) < 2) break;
+  }
+  out.push(goal);
+  if (out.length > MAX_AVOID_POINTS) {
+    const trimmed = out.slice(0, MAX_AVOID_POINTS);
+    trimmed[trimmed.length - 1] = goal;
+    return trimmed;
+  }
+  return out;
+}
+
+/** Single-source geometry: both Canvas and SVG renderers consume `ops` verbatim.
+ * Optional `ctx` enables V6.4 leader avoidance; radius=0 / omitted ctx is V6.3 identical. */
+export function geometry(sh, ctx = null) {
   const co = normalizeCallout(sh);
+  const radius = ctx && !ctx.alt ? clamp(num(ctx.calloutAvoidRadius, 0), 0, 80) : 0;
   const { kind, lead, box, text } = co;
   const ops = [];
   const lines = [];
@@ -189,7 +410,39 @@ export function geometry(sh) {
     { x: minX, y: minY }, { x: maxX, y: minY },
     { x: maxX, y: maxY }, { x: minX, y: maxY },
   ];
-  return { kind, ops, lines, boxPath, boxPoints, arrow, textPos, leadHandle, hitPoly, hull, box, lead };
+  let avoidPoints = null;
+  if (radius > 0 && lines.length) {
+    const avoidCtx = {
+      ...ctx,
+      calloutAvoidRadius: radius,
+      excludeId: (ctx && ctx.excludeId) || (sh && sh.id),
+    };
+    const newLines = [];
+    const newOps = [];
+    let arrowFrom = null;
+    for (const op of ops) {
+      if (op.t === 'line') {
+        const pts = avoidLead([{ x: op.x1, y: op.y1 }, { x: op.x2, y: op.y2 }], avoidCtx);
+        if (!avoidPoints) avoidPoints = pts;
+        for (let i = 1; i < pts.length; i++) {
+          const seg = { x1: pts[i - 1].x, y1: pts[i - 1].y, x2: pts[i].x, y2: pts[i].y };
+          newLines.push(seg);
+          newOps.push({ t: 'line', ...seg });
+        }
+        arrowFrom = { x: pts[pts.length - 2].x, y: pts[pts.length - 2].y };
+      } else if (op.t === 'arrow') {
+        const src = arrowFrom || { x: op.fromX, y: op.fromY };
+        const a = { ...op, fromX: src.x, fromY: src.y };
+        arrow = a;
+        newOps.push(a);
+      } else newOps.push(op);
+    }
+    lines.length = 0;
+    lines.push(...newLines);
+    ops.length = 0;
+    ops.push(...newOps);
+  }
+  return { kind, ops, lines, boxPath, boxPoints, arrow, textPos, leadHandle, hitPoly, hull, box, lead, avoidPoints };
 }
 
 function resolveColor(ctx, sh, target, fallback) {
@@ -202,7 +455,7 @@ function resolveColor(ctx, sh, target, fallback) {
 
 /** Canvas renderer (consumes geometry().ops). */
 export function renderCanvas(c, sh, ctx = null) {
-  const g = geometry(sh);
+  const g = geometry(sh, ctx);
   const strokeCol = resolveColor(ctx, sh, 'stroke', '#0f172a');
   const fillRaw = resolveColor(ctx, sh, 'fill', '#fef3c7');
   const width = Math.max(0.5, num(sh && sh.width, 2));
@@ -260,7 +513,7 @@ export function renderCanvas(c, sh, ctx = null) {
 
 /** SVG renderer (consumes the same geometry().ops; escapes text via ctx.svgEscape). */
 export function renderSvg(sh, ctx = null, opts = null) {
-  const g = geometry(sh);
+  const g = geometry(sh, ctx);
   const o = opts || {};
   const esc = ctx && ctx.svgEscape ? ctx.svgEscape : escapeXml;
   const st = o.st || resolveColor(ctx, sh, 'stroke', '#0f172a');
@@ -335,6 +588,13 @@ export function insertCallout(kind, opts = {}, ctx = null) {
     x = box.x; y = box.y; w = box.w; h = box.h;
   }
   tail = { x: lead.x2, y: lead.y2 };
+  // V6.4 D3: explicit coordinates opt into anchor snapping; default V6.3 insert stays byte-identical.
+  if (ctx && typeof ctx.calloutCtx === 'function' && (opts.x !== undefined || opts.y !== undefined) && opts.snap !== false) {
+    const cctx = ctx.calloutCtx(!!opts.alt, null);
+    const snap = anchorSnap({ x: lead.x2, y: lead.y2 }, cctx);
+    if (snap.kind !== 'none') { lead.x2 = snap.x; lead.y2 = snap.y; tail = { x: snap.x, y: snap.y }; }
+    if (ctx.setCalloutLastAnchor) ctx.setCalloutLastAnchor(snap);
+  }
   const sh = {
     id: opts.id || `co_${Date.now().toString(36)}_${Math.floor(Math.random() * 10000)}`,
     type: 'callout',
