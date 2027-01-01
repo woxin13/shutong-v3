@@ -37,6 +37,7 @@ export function metricsInfo(ctx) {
     if (sh.type === 'text' || sh.type === 'textOnPath') {
       out += t('cdr.metrics_text', { size: Math.round(Number(sh.size || sh.fontSize) || 26), chars: Array.from(String(sh.text || '')).length });
     }
+    out += t('cdr.v65_metrics_pos', { x: fmt(b.x), y: fmt(b.y), u });
     return out;
   }
   const boxes = items.map(ctx.boxOf).filter(Boolean);

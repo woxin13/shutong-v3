@@ -1,0 +1,124 @@
+classDiagram
+  class DrawState {
+    +Array~Shape~ shapes
+    +Array~Shape~ selection
+    +Array~Page~ pages
+    +Object style
+    +Object styleRef
+    +string tool
+    +number zoom
+    +Array~string~ undoStack
+    +Array~string~ redoStack
+    +Array~UserGuide~ userGuides
+    +V65Session v65Session
+    +snapshot() string
+    +commitHistory(before) void
+    +redraw() void
+    +updatePanels() void
+    +updateStatus() void
+    +paintRulers() void
+    +buildMenu() void
+  }
+  class CdrCtx {
+    +qs(sel) Element
+    +h(tag, attrs, children) Element
+    +t(key) string
+    +flash(msg, err) void
+    +glyph(name) string
+    +setTool(name) void
+    +switchDocker(tab) void
+    +applyPaletteColor(hex, target) Object
+    +metricsInfo() string
+    +openFillDialog(tab) void
+    +openOutlinePen() void
+    +openPageSetup() void
+    +applyPageSetup(patch) Object
+  }
+  class MenuSpecV65 {
+    +MENU_SPECS_V65 Object
+    +MENU_SHORTCUTS_V65 Object
+    +mount(ctx) void
+  }
+  class Propbar {
+    +PROP_GROUP_SPEC Object
+    +cornerPath(box, sh) string
+    +ellipseArcPath(sh) string
+    +syncGroups(ctx) void
+    +mount(ctx) void
+  }
+  class ToolIcons {
+    +TOOL_SVG Object
+    +TOOL_VARIANTS Object
+    +icon(name) string
+    +mount(ctx) void
+  }
+  class Rulers {
+    +UNIT_FACTORS Object
+    +chooseStep(zoom, unit) Object
+    +drawTicks(canvas, horiz, opts) void
+    +mount(ctx) void
+  }
+  class DockerChrome {
+    +DOCKER_CHROME_SPEC Object
+    +mount(ctx) void
+  }
+  class PaletteV65 {
+    +PALETTE_V65 Object
+    +PALETTE_MODES string[]
+    +render(host, ctx) void
+    +setMode(mode, ctx) void
+    +mount(ctx) void
+  }
+  class StatusBar {
+    +formatStatus(ctx) Object
+    +mount(ctx) void
+  }
+  class DialogsV65 {
+    +openNewDoc(ctx) void
+    +openOptions(ctx, tab) void
+    +upgradePageSetup(ctx) void
+    +mount(ctx) void
+  }
+  class ShortcutsV65 {
+    +V65_SHORTCUTS Object
+    +handle(e, ctx) boolean
+    +mount(ctx) void
+  }
+  class Chrome {
+    +MENU_KEYS string[]
+    +TOOL_SLOTS Object[]
+    +DOCKER_ALIASES Object
+    +menuSpecs(ctx) Object
+    +buildToolbox(ctx) void
+    +syncToolbox(ctx) void
+    +syncPropertyBarState(ctx) void
+  }
+  class DebugHook {
+    +v65MenuSpecs Object
+    +v65Shortcuts Object
+    +v65ToolIcons Object
+    +v65PropGroup() string
+    +v65DockerChrome() Object
+    +v65Palette(mode) Object
+    +setV65PaletteMode(mode) void
+    +v65Appearance(theme) string
+    +v65Status() Object
+  }
+
+  DrawState <.. CdrCtx : injects accessors
+  DrawState <.. DebugHook : additive v65* keys
+  CdrCtx <.. MenuSpecV65 : mount(ctx)
+  CdrCtx <.. Propbar : mount(ctx)
+  CdrCtx <.. ToolIcons : mount(ctx)
+  CdrCtx <.. Rulers : mount(ctx)
+  CdrCtx <.. DockerChrome : mount(ctx)
+  CdrCtx <.. PaletteV65 : mount(ctx)
+  CdrCtx <.. StatusBar : mount(ctx)
+  CdrCtx <.. DialogsV65 : mount(ctx)
+  CdrCtx <.. ShortcutsV65 : mount(ctx)
+  Chrome <.. DrawState : buildToolbox / syncPropertyBarState
+  MenuSpecV65 ..> Chrome : MENU_KEYS frozen
+  ToolIcons ..> Chrome : glyph() upgrade
+  Propbar ..> Chrome : syncPropertyBarState tail
+  note for DrawState "Single source of truth; v65Session is memory-only (no snapshot/.sdraw)"
+  note for MenuSpecV65 "B1..B7: 9 new modules have zero mutual imports"

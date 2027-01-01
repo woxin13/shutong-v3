@@ -30,19 +30,28 @@ import * as CdrCallouts from './cdr/callouts.js';
 import * as CdrFillDialog from './cdr/fill_dialog.js';
 import * as CdrPrintPreview from './cdr/print_preview.js';
 import * as CdrPowerClip from './cdr/powerclip.js';
+import * as CdrMenuSpec from './cdr/menu_spec.js';
+import * as CdrPropbar from './cdr/propbar.js';
+import * as CdrToolIcons from './cdr/tool_icons.js';
+import * as CdrRulers from './cdr/rulers.js';
+import * as CdrDockerChrome from './cdr/docker_chrome.js';
+import * as CdrPaletteV65 from './cdr/palette_v65.js';
+import * as CdrStatusBar from './cdr/statusbar.js';
+import * as CdrDialogsV65 from './cdr/dialogs_v65.js';
+import * as CdrShortcutsV65 from './cdr/shortcuts_v65.js';
 
 // V5.2 M3: W/H/PAPER_BG are the active page's geometry (dynamic per page).
 const DEFAULT_W = 1600;
 const DEFAULT_H = 1000;
-const UNIT_TO_PX = { px: 1, mm: 96 / 25.4, in: 96 };
+const UNIT_TO_PX = { px: 1, mm: 96 / 25.4, cm: 96 / 2.54, in: 96, pt: 96 / 72 };
 const PAGE_PRESETS = {
   a4: [794, 1123], a3: [1123, 1587], a5: [559, 794],
-  letter: [816, 1056], legal: [816, 1344],
+  letter: [816, 1056], legal: [816, 1344], business: [420, 240],
 };
 let W = DEFAULT_W;
 let H = DEFAULT_H;
 let PAPER_BG = '#ffffff';
-const doc = { unit: 'px' };
+const doc = { unit: 'px', dpi: 96, colorMode: 'CMYK' };
 const RATIO = 2;
 const ACCENT = '#2563eb';
 const GUIDE = '#db2777';
@@ -260,6 +269,12 @@ let clearTimer = null;
 let guides = [];
 let marquee = null;
 let cursorPt = { x: 0, y: 0 };
+// V6.5: 8 view-session fields — memory only, NEVER in snapshot() / projectJson() / undoStack.
+const v65Session = {
+  appearance: 'gray', paletteMode: 'cmyk', paletteOffset: 0,
+  dockerPinned: true, rulerOrigin: { x: 0, y: 0 }, flyoutOpen: null,
+  spaceHeldTool: null, optionsTab: 'general',
+};
 
 const canvas = qs('#draw-canvas');
 const paper = qs('#draw-paper');
@@ -372,6 +387,8 @@ function commitHistory(before) {
   undoStack.push(before);
   if (undoStack.length > 80) undoStack.shift();
   redoStack = [];
+  const dirty = qs('#cdr-dirty');
+  if (dirty) dirty.hidden = false;
   renderHistory();
 }
 
@@ -1895,7 +1912,11 @@ function drawShape(c, sh, hideText = false, transparent = true, noFilter = false
     if (strokeCol && ek !== 'none') drawArrowMarker(c, sh.x2, sh.y2, sh.x1, sh.y1, size, col, ek);
   } else if (T === 'rect' || T === 'roundrect') {
     const b = geomBox(sh);
-    if (doFill) {
+    if (sh.cornerType) {
+      const p2d = new Path2D(CdrPropbar.cornerPath(b, sh));
+      if (doFill) c.fill(p2d);
+      c.stroke(p2d);
+    } else if (doFill) {
       if (T === 'roundrect') { roundRectPath(c, b.x, b.y, b.w, b.h, sh.r === undefined ? 28 : sh.r); c.fill(); c.stroke(); }
       else { c.fillRect(b.x, b.y, b.w, b.h); c.strokeRect(b.x, b.y, b.w, b.h); }
     } else {
@@ -1903,10 +1924,16 @@ function drawShape(c, sh, hideText = false, transparent = true, noFilter = false
       else c.strokeRect(b.x, b.y, b.w, b.h);
     }
   } else if (T === 'ellipse') {
-    const rx = Math.abs(sh.rx), ry = Math.abs(sh.ry);
-    c.beginPath(); c.ellipse(sh.cx, sh.cy, Math.max(0.1, rx), Math.max(0.1, ry), 0, 0, Math.PI * 2);
-    if (doFill) c.fill();
-    c.stroke();
+    if (sh.pieType) {
+      const p2d = new Path2D(CdrPropbar.ellipseArcPath(sh));
+      if (doFill) c.fill(p2d);
+      c.stroke(p2d);
+    } else {
+      const rx = Math.abs(sh.rx), ry = Math.abs(sh.ry);
+      c.beginPath(); c.ellipse(sh.cx, sh.cy, Math.max(0.1, rx), Math.max(0.1, ry), 0, 0, Math.PI * 2);
+      if (doFill) c.fill();
+      c.stroke();
+    }
   } else if (T === 'diamond' || T === 'triangle') {
     const b = geomBox(sh);
     c.beginPath();
@@ -2305,9 +2332,12 @@ function updateStatus() {
   }
   else sel.textContent = t('draw.status_sel_n', { n: selection.length });
   qs('#st-zoom').textContent = Math.round(zoom * 100) + '%';
-  qs('#st-coord').textContent = `${Math.round(cursorPt.x)}, ${Math.round(cursorPt.y)}`;
+  const unitEl = qs('#cdr-ruler-unit'); if (unitEl) unitEl.textContent = doc.unit;
+  const stCoord = qs('#st-coord');
+  if (stCoord) stCoord.textContent = `${fmtUnit(cursorPt.x)}, ${fmtUnit(cursorPt.y)}`;
   const met = qs('#st-metrics');
   if (met && cdrCtx) met.textContent = CdrMetrics.metricsInfo(cdrCtx);
+  if (cdrCtx) CdrStatusBar.update(cdrCtx);
 }
 function showSizeTip(e, text) {
   const tip = qs('#draw-size-tip');
@@ -3281,7 +3311,7 @@ function startPointerAction(e, p) {
 function onPointerMove(e) {
   const p = toLogical(e);
   cursorPt = p;
-  qs('#st-coord').textContent = `${Math.round(p.x)}, ${Math.round(p.y)}`;
+  qs('#st-coord').textContent = `${fmtUnit(p.x)}, ${fmtUnit(p.y)}`;
   if (CdrTable.pointerMove(cdrCtx, e, p)) return;
   if (CdrTools.moveSmallTool(cdrCtx, e, p)) return;
   if (!action) {
@@ -3758,15 +3788,62 @@ function setNodeSmooth(smooth) {
   const sh = nodeMode.shape, ns = sh.nodes || [];
   const n = ns[nodeMode.index];
   if (!n) return;
+  const mode = smooth === true ? 'smooth' : smooth === false ? 'cusp' : (smooth || 'smooth');
   const before = snapshot();
-  if (smooth) {
-    Object.assign(n, smoothHandles(ns, nodeMode.index));
-    n.type = 'smooth';
-  } else {
+  if (mode === 'cusp' || mode === 'corner') {
     delete n.in; delete n.out;
-    n.type = 'corner';
+    n.type = 'cusp';
+  } else {
+    Object.assign(n, smoothHandles(ns, nodeMode.index));
+    if (mode === 'symmetric') {
+      const out = n.out || [0, 0];
+      n.in = [-out[0], -out[1]];
+    }
+    n.type = mode;
   }
   syncPoints(sh);
+  commitHistory(before); redraw(); updatePanels();
+}
+function insertNode() {
+  if (!nodeMode || !nodeMode.shape) return;
+  const sh = nodeMode.shape, ns = sh.nodes || [];
+  if (!ns.length) return;
+  const i = clamp(Number(nodeMode.index) || 0, 0, ns.length - 1);
+  const a = ns[i], b = ns[(i + 1) % ns.length];
+  if (a === b) return;
+  const before = snapshot();
+  const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, type: 'cusp' };
+  ns.splice(i + 1, 0, mid);
+  nodeMode.index = i + 1;
+  syncPoints(sh);
+  commitHistory(before); redraw(); updatePanels();
+}
+function reversePath() {
+  if (!nodeMode || !nodeMode.shape) return;
+  const sh = nodeMode.shape;
+  const before = snapshot();
+  if (Array.isArray(sh.nodes)) {
+    sh.nodes.reverse();
+    for (const n of sh.nodes) {
+      if (n.in || n.out) { const tmp = n.in; n.in = n.out; n.out = tmp; }
+    }
+    syncPoints(sh);
+  } else if (Array.isArray(sh.points)) {
+    sh.points.reverse();
+  }
+  commitHistory(before); redraw(); updatePanels();
+}
+function closePath() {
+  const items = editableSelection();
+  if (!items.length) return;
+  const before = snapshot();
+  for (const sh of items) {
+    if (sh.type === 'path' || sh.type === 'line' || sh.type === 'arrow' || sh.type === 'darrow') {
+      sh.closed = true;
+      ensureNodes(sh);
+      syncPoints(sh);
+    }
+  }
   commitHistory(before); redraw(); updatePanels();
 }
 function deleteNode() {
@@ -4093,6 +4170,7 @@ async function saveProject() {
   if (editingText) commitTextEdit(false);
   try {
     const r = await call('save_draw_project', { path: null, content: projectJson() });
+    const dirty = qs('#cdr-dirty'); if (dirty) dirty.hidden = true;
     flash(t('draw.saved', { path: r.path }));
   } catch (e) { flash((e && e.message) || String(e), true); }
 }
@@ -4134,7 +4212,7 @@ async function openProject() {
       });
       pages = [p]; activePage = 0;
     }
-    doc.unit = ['px', 'mm', 'in'].includes(d.unit) ? d.unit : 'px';
+    doc.unit = UNIT_TO_PX[d.unit] ? d.unit : 'px';
     gridOn = d.grid !== false;
     // V5.4 M3: `snap` is the snapCfg object in new files and a plain boolean in V3–V5.3 files.
     if (d.snap && typeof d.snap === 'object') snapOn = d.snap.enabled !== false;
@@ -4158,6 +4236,7 @@ async function openProject() {
     penSession = null;
     loadPage(activePage);
     commitHistory(before);
+    const dirty = qs('#cdr-dirty'); if (dirty) dirty.hidden = true;
     flash(t('draw.opened', { path: r.path }));
   } catch (e) { flash((e && e.message) || String(e), true); }
 }
@@ -4387,14 +4466,22 @@ function buildSvg(grid, transparent, arg3 = null, arg4 = null) {
       const body = `<line x1="${f(sh.x1)}" y1="${f(sh.y1)}" x2="${f(sh.x2)}" y2="${f(sh.y2)}" stroke="${st}" stroke-width="${sw}"${dash}${opAttr}${sattr}/>`;
       if (tf) out.push(`<g${tf}>${body}${heads.join('')}</g>`);
       else { out.push(body); for (const hd of heads) out.push(hd); }
-    } else if (sh.type === 'rect') {
+    } else if (sh.type === 'rect' || sh.type === 'roundrect') {
       const b = geomBox(sh);
-      out.push(`<rect x="${f(b.x)}" y="${f(b.y)}" width="${f(b.w)}" height="${f(b.h)}" fill="${fillAttr}" stroke="${st}" stroke-width="${sw}"${dash}${opAttr}${tf}${sattr}/>`);
-    } else if (sh.type === 'roundrect') {
-      const b = geomBox(sh); const r = Math.max(0, Math.min(sh.r === undefined ? 28 : sh.r, b.w / 2, b.h / 2));
-      out.push(`<rect x="${f(b.x)}" y="${f(b.y)}" width="${f(b.w)}" height="${f(b.h)}" rx="${f(r)}" ry="${f(r)}" fill="${fillAttr}" stroke="${st}" stroke-width="${sw}"${dash}${opAttr}${tf}${sattr}/>`);
+      if (sh.cornerType) {
+        out.push(`<path d="${CdrPropbar.cornerPath(b, sh)}" fill="${fillAttr}" stroke="${st}" stroke-width="${sw}"${dash}${opAttr}${tf}${sattr}/>`);
+      } else if (sh.type === 'roundrect') {
+        const r = Math.max(0, Math.min(sh.r === undefined ? 28 : sh.r, b.w / 2, b.h / 2));
+        out.push(`<rect x="${f(b.x)}" y="${f(b.y)}" width="${f(b.w)}" height="${f(b.h)}" rx="${f(r)}" ry="${f(r)}" fill="${fillAttr}" stroke="${st}" stroke-width="${sw}"${dash}${opAttr}${tf}${sattr}/>`);
+      } else {
+        out.push(`<rect x="${f(b.x)}" y="${f(b.y)}" width="${f(b.w)}" height="${f(b.h)}" fill="${fillAttr}" stroke="${st}" stroke-width="${sw}"${dash}${opAttr}${tf}${sattr}/>`);
+      }
     } else if (sh.type === 'ellipse') {
-      out.push(`<ellipse cx="${f(sh.cx)}" cy="${f(sh.cy)}" rx="${f(Math.abs(sh.rx))}" ry="${f(Math.abs(sh.ry))}" fill="${fillAttr}" stroke="${st}" stroke-width="${sw}"${dash}${opAttr}${tf}${sattr}/>`);
+      if (sh.pieType) {
+        out.push(`<path d="${CdrPropbar.ellipseArcPath(sh)}" fill="${fillAttr}" stroke="${st}" stroke-width="${sw}"${dash}${opAttr}${tf}${sattr}/>`);
+      } else {
+        out.push(`<ellipse cx="${f(sh.cx)}" cy="${f(sh.cy)}" rx="${f(Math.abs(sh.rx))}" ry="${f(Math.abs(sh.ry))}" fill="${fillAttr}" stroke="${st}" stroke-width="${sw}"${dash}${opAttr}${tf}${sattr}/>`);
+      }
     } else if (sh.type === 'diamond' || sh.type === 'triangle') {
       const b = geomBox(sh);
       let pts;
@@ -4767,53 +4854,14 @@ function paintRulers() {
   const rh = qs('#ruler-h-canvas'), rv = qs('#ruler-v-canvas');
   for (const id of ['#ruler-h', '#ruler-v']) { const el = qs(id); if (el) el.hidden = !showRulers; }
   if (!showRulers) return;
-  const step = viewScale >= 0.8 ? 50 : 100;
-  const major = step * 2;
-  const color = '#8695ab';
-  const drawTicks = (canvasEl, horiz) => {
-    if (!canvasEl) return;
-    const dpr = window.devicePixelRatio || 1;
-    const w = horiz ? Math.max(100, canvasEl.clientWidth || stage.clientWidth) : 18;
-    const h = horiz ? 18 : Math.max(100, canvasEl.clientHeight || stage.clientHeight);
-    const cw = Math.round(w * dpr), ch = Math.round(h * dpr);
-    if (canvasEl.width !== cw || canvasEl.height !== ch) { canvasEl.width = cw; canvasEl.height = ch; }
-    const c = canvasEl.getContext('2d');
-    c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    c.clearRect(0, 0, w, h);
-    c.fillStyle = color; c.strokeStyle = color;
-    c.font = '9px "Cascadia Mono",Consolas,monospace';
-    const scroll = horiz ? stage.scrollLeft : stage.scrollTop;
-    const size = horiz ? w : h;
-    const start = Math.floor(scroll / step) * step;
-    for (let v = start; v <= scroll + size + step; v += step) {
-      const p = v - scroll;
-      const isMajor = Math.abs(v % major) < 1e-6;
-      c.globalAlpha = isMajor ? 0.95 : 0.45;
-      c.beginPath();
-      if (horiz) { c.moveTo(p + 0.5, isMajor ? 4 : 11); c.lineTo(p + 0.5, 18); }
-      else { c.moveTo(isMajor ? 4 : 11, p + 0.5); c.lineTo(18, p + 0.5); }
-      c.stroke();
-      if (isMajor) {
-        const label = fmtUnit(v / Math.max(0.05, viewScale));
-        if (horiz) c.fillText(label, p + 3, 10);
-        else { c.save(); c.translate(10, p + 3); c.rotate(-Math.PI / 2); c.fillText(label, 0, 0); c.restore(); }
-      }
-    }
-    c.globalAlpha = 1;
-    c.fillStyle = '#0ea5e9';
-    for (const g of (showGuides ? userGuides : [])) {
-      if (g.visible === false) continue;
-      if ((horiz && g.axis !== 'x') || (!horiz && g.axis !== 'y')) continue;
-      const p = g.pos * viewScale - scroll;
-      if (p < -4 || p > size + 4) continue;
-      c.beginPath();
-      if (horiz) { c.moveTo(p - 4, 18); c.lineTo(p + 4, 18); c.lineTo(p, 11); }
-      else { c.moveTo(18, p - 4); c.lineTo(18, p + 4); c.lineTo(11, p); }
-      c.closePath(); c.fill();
-    }
+  const unitEl = qs('#cdr-ruler-unit');
+  if (unitEl) unitEl.textContent = doc.unit;
+  const common = {
+    unit: doc.unit, zoom: viewScale, guides: showGuides ? userGuides : [],
+    strongColor: '#D0D0D0', weakColor: '#9A9A9A', labelColor: '#B0B0B0',
   };
-  drawTicks(rh, true);
-  drawTicks(rv, false);
+  CdrRulers.drawTicks(rh, true, { ...common, scroll: stage.scrollLeft, origin: v65Session.rulerOrigin.x });
+  CdrRulers.drawTicks(rv, false, { ...common, scroll: stage.scrollTop, origin: v65Session.rulerOrigin.y });
 }
 function drawUserGuides(c) {
   if (!showGuides || !userGuides.length) return;
@@ -4871,93 +4919,44 @@ function closeMenu() {
   document.querySelectorAll('.v41-menu-popover').forEach((p) => { p.hidden = true; });
 }
 function buildMenu() {
-  const specs = CdrChrome.menuSpecs(cdrCtx);
-  const keyHints = {
-    'draw.menu_undo': 'Ctrl+Z', 'draw.menu_redo': 'Ctrl+Y', 'draw.menu_copy': 'Ctrl+C',
-    'draw.menu_cut': 'Ctrl+X', 'draw.menu_paste': 'Ctrl+V', 'draw.menu_duplicate': 'Ctrl+D',
-    'draw.menu_delete': 'Del', 'draw.menu_select_all': 'Ctrl+A', 'draw.menu_save': 'Ctrl+S',
-    'draw.menu_open': 'Ctrl+O', 'draw.menu_zoom_in': '+', 'draw.menu_zoom_out': '−',
-    'draw.shortcuts_menu': '?',
-  };
+  const sel = selection.slice();
+  const pc = primary();
+  const canPlace = sel.length >= 2 && sel.some((s) => s && s.type !== 'powerclip');
+  const canExtract = !!(pc && pc.type === 'powerclip' && pc.powerclip && (pc.powerclip.children || []).length);
+  const canEdit = !!(pc && pc.type === 'powerclip') && !editingPowerClip;
+  const powerclip = [
+    ...[['rect', 'cdr.powerclip_rect'], ['ellipse', 'cdr.powerclip_ellipse'],
+      ['polygon', 'cdr.powerclip_polygon'], ['path', 'cdr.powerclip_path']].map(([kind, key]) => ({
+      labelKey: key, enabled: canPlace,
+      run: (c) => {
+        const made = canPlace && CdrPowerClip.create(kind, sel.map((s) => s.id), c);
+        flash(made ? t(key) : t('cdr.powerclip_need_selection'), !made);
+      },
+    })),
+    { labelKey: 'cdr.powerclip_extract', enabled: canExtract,
+      run: (c) => {
+        const n = canExtract ? CdrPowerClip.extract(pc && pc.id, c).length : 0;
+        flash(n ? t('cdr.powerclip_extract') : t('cdr.powerclip_need_container'), !n);
+      } },
+    { labelKey: 'cdr.powerclip_edit', enabled: canEdit,
+      run: (c) => {
+        const ok = canEdit && pc && doEnterPowerClipEdit(pc.id);
+        flash(ok ? t('cdr.powerclip_edit') : t('cdr.powerclip_need_container'), !ok);
+      } },
+    { labelKey: 'cdr.powerclip_exit', enabled: !!editingPowerClip,
+      run: () => { if (editingPowerClip && doExitPowerClipEdit()) flash(t('cdr.powerclip_exit')); } },
+  ];
+  const callouts = CdrCallouts.CALLOUT_KINDS.map((kind) => ({
+    kind, labelKey: CdrCallouts.CALLOUT_LABEL_KEYS[kind],
+    run: (c) => CdrCallouts.insertCallout(kind, {}, c),
+  }));
   document.querySelectorAll('#draw-menubar [data-menu]').forEach((menu) => {
     const pop = menu.querySelector('.v41-menu-popover');
     if (!pop) return;
+    const fa = pop.querySelector('#cdr-file-actions');
+    if (fa) fa.remove();
     clear(pop);
-    for (const it of specs[menu.dataset.menu] || []) {
-      if (it.sep) {
-        pop.appendChild(h('div', { class: 'v41-mi--sep' }));
-        if (it.fileActions) {
-          const holder = qs('#cdr-file-actions');
-          if (holder) { holder.hidden = false; pop.appendChild(holder); }
-        }
-        continue;
-      }
-      if (it.sub === 'callout') {
-        const sub = h('div', { class: 'v63-menu-sub' }, h('div', { class: 'v63-menu-sub-title' }, t(it.key)));
-        for (const kind of CdrCallouts.CALLOUT_KINDS) {
-          sub.appendChild(h('button', {
-            class: 'cdr-callout-btn', type: 'button', dataset: { callout: kind },
-            title: t(CdrCallouts.CALLOUT_LABEL_KEYS[kind]),
-            onclick: (e) => { e.stopPropagation(); closeMenu(); CdrCallouts.insertCallout(kind, {}, cdrCtx); },
-          }, CdrCallouts.CALLOUT_GLYPHS[kind], h('span', {}, t(CdrCallouts.CALLOUT_LABEL_KEYS[kind]))));
-        }
-        pop.appendChild(sub);
-        continue;
-      }
-      if (it.sub === 'powerclip') {
-        const sel = selection.slice();
-        const pc = primary();
-        const canPlace = sel.length >= 2 && sel.some((s) => s && s.type !== 'powerclip');
-        const canExtract = !!(pc && pc.type === 'powerclip' && pc.powerclip && (pc.powerclip.children || []).length);
-        const canEdit = !!(pc && pc.type === 'powerclip') && !editingPowerClip;
-        const sub = h('div', { class: 'v63-menu-sub' }, h('div', { class: 'v63-menu-sub-title' }, t(it.key)));
-        for (const [kind, key] of [['rect', 'cdr.powerclip_rect'], ['ellipse', 'cdr.powerclip_ellipse'],
-          ['polygon', 'cdr.powerclip_polygon'], ['path', 'cdr.powerclip_path']]) {
-          sub.appendChild(h('button', {
-            class: `v64-pc-btn${canPlace ? '' : ' is-dim'}`, type: 'button',
-            onclick: (e) => {
-              e.stopPropagation(); closeMenu();
-              const made = canPlace && CdrPowerClip.create(kind, sel.map((s) => s.id), cdrCtx);
-              flash(made ? t(key) : t('cdr.powerclip_need_selection'), !made);
-            },
-          }, t(key)));
-        }
-        sub.appendChild(h('button', {
-          class: `v64-pc-btn${canExtract ? '' : ' is-dim'}`, type: 'button',
-          onclick: (e) => {
-            e.stopPropagation(); closeMenu();
-            const n = canExtract ? CdrPowerClip.extract(pc && pc.id, cdrCtx).length : 0;
-            flash(n ? t('cdr.powerclip_extract') : t('cdr.powerclip_need_container'), !n);
-          },
-        }, t('cdr.powerclip_extract')));
-        sub.appendChild(h('button', {
-          class: `v64-pc-btn${canEdit ? '' : ' is-dim'}`, type: 'button',
-          onclick: (e) => {
-            e.stopPropagation(); closeMenu();
-            const ok = canEdit && pc && doEnterPowerClipEdit(pc.id);
-            flash(ok ? t('cdr.powerclip_edit') : t('cdr.powerclip_need_container'), !ok);
-          },
-        }, t('cdr.powerclip_edit')));
-        sub.appendChild(h('button', {
-          class: `v64-pc-btn${editingPowerClip ? '' : ' is-dim'}`, type: 'button',
-          onclick: (e) => {
-            e.stopPropagation(); closeMenu();
-            if (editingPowerClip && doExitPowerClipEdit()) flash(t('cdr.powerclip_exit'));
-          },
-        }, t('cdr.powerclip_exit')));
-        pop.appendChild(sub);
-        continue;
-      }
-      const label = (it.label || t(it.key)) + (it.checked && it.checked() ? ' ✓' : '');
-      const hintKey = it.key && keyHints[it.key];
-      pop.appendChild(h('button', { class: 'v41-mi', type: 'button', onclick: () => { closeMenu(); it.run(); } },
-        h('span', {}, label), hintKey ? h('span', { class: 'v41-mi__key' }, hintKey) : null));
-    }
-    const holder = qs('#cdr-file-actions');
-    if (menu.dataset.menu === 'file' && holder && !holder.parentNode) {
-      holder.hidden = false;
-      pop.appendChild(holder);
-    }
+    CdrMenuSpec.renderPopover(cdrCtx, menu.dataset.menu, pop, closeMenu, { callouts, powerclip, fileActions: fa });
   });
 }
 function updateColorChips() {
@@ -5053,29 +5052,7 @@ function restorePalette(list) {
 function buildPalette() {
   const host = qs('#v41-swatches');
   if (!host) return;
-  clear(host);
-  for (const hex of PALETTE_COLORS) {
-    const btn = h('button', {
-      class: 'v41-swatch', type: 'button', style: { background: hex }, title: hex, dataset: { color: hex },
-      onclick: () => applyPaletteColor(hex, 'fill'),
-      oncontextmenu: (e) => { e.preventDefault(); e.stopPropagation(); applyPaletteColor(hex, 'stroke'); },
-    });
-    host.appendChild(btn);
-  }
-  // V5.4 M2: custom swatches follow the built-ins; each carries a small × remove button.
-  for (const hex of customPalette) {
-    const sw = h('button', {
-      class: 'v41-swatch v54-custom-swatch', type: 'button', style: { background: hex },
-      title: `${hex}（自定义色板；右键设为描边）`, dataset: { color: hex },
-      onclick: () => applyPaletteColor(hex, 'fill'),
-      oncontextmenu: (e) => { e.preventDefault(); e.stopPropagation(); applyPaletteColor(hex, 'stroke'); },
-    });
-    const del = h('button', {
-      class: 'v54-swatch-del', type: 'button', title: `移除自定义颜色 ${hex}`, dataset: { removeColor: hex },
-      onclick: (e) => { e.preventDefault(); e.stopPropagation(); removePaletteColor(hex); },
-    }, '×');
-    host.appendChild(h('span', { class: 'v54-custom-swatch-wrap', dataset: { color: hex } }, sw, del));
-  }
+  CdrPaletteV65.render(host, cdrCtx);
   updateColorChips();
 }
 function styleSnapshot(sh) {
@@ -5328,6 +5305,7 @@ function renderPageBar() {
   dis('#v50-page-del', pages.length <= 1);
   dis('#v50-page-up', activePage === 0);
   dis('#v50-page-down', activePage >= pages.length - 1);
+  if (cdrCtx && CdrRulers.syncPageTabs) CdrRulers.syncPageTabs(cdrCtx);
 }
 /** V5.3 M3: render a page through drawScene so thumbnails share the single-source pipeline
  *  (Canvas transforms, offscreen filter/textOnPath/chart images, pattern, arrows, typography). */
@@ -5456,6 +5434,10 @@ function syncPageSetupInputs() {
   }
   const orient = qs('#v52-ps-orient');
   if (orient) orient.value = W >= H ? 'landscape' : 'portrait';
+  const dpiSel = qs('#v65-ps-dpi');
+  if (dpiSel) dpiSel.value = String(doc.dpi || 96);
+  const cmSel = qs('#v65-ps-colormode');
+  if (cmSel) cmSel.value = doc.colorMode || 'CMYK';
   if (cdrCtx) CdrPageBg.syncPageSetupInputsV2(cdrCtx);
 }
 function openPageSetup() {
@@ -5468,9 +5450,11 @@ function closePageSetup() {
   const dlg = qs('#v52-pagesetup');
   if (dlg) dlg.hidden = true;
 }
-function applyPageSetup(patch = {}) {
+function applyPageSetup(patch = {}, opts = {}) {
   const before = snapshot();
   if (patch.unit && UNIT_TO_PX[patch.unit]) doc.unit = patch.unit;
+  if (patch.dpi !== undefined && Number.isFinite(Number(patch.dpi))) doc.dpi = clamp(Math.round(Number(patch.dpi)), 72, 600);
+  if (patch.colorMode) doc.colorMode = String(patch.colorMode).toUpperCase() === 'RGB' ? 'RGB' : 'CMYK';
   if (patch.preset && PAGE_PRESETS[patch.preset]) {
     let [pw, ph] = PAGE_PRESETS[patch.preset];
     const orient = patch.orientation || (pw > ph ? 'landscape' : 'portrait');
@@ -5505,10 +5489,109 @@ function applyPageSetup(patch = {}) {
   syncPageGeometry();
   fitView(); paintRulers(); renderPageThumbs();
   CdrTableStyles.reflow(cdrCtx);
-  commitHistory(before);
+  if (!opts.deferHistory) commitHistory(before);
   redraw(); updatePanels(); syncPageSetupInputs();
   return { width: W, height: H, background: PAPER_BG, unit: doc.unit,
     bgGrad: CdrPageBg.normalizeBgGrad(pages[activePage] && pages[activePage].bgGrad), showPageFx };
+}
+
+/* V6.5 B7b: additive document-level helpers (each is one atomic undo step). */
+function v65NewDocument(patch = {}) {
+  const before = snapshot();
+  applyPageSetup(patch, { deferHistory: true });
+  shapes = []; selection = []; guides = []; nodeMode = null; penSession = null;
+  commitHistory(before);
+  redraw(); updatePanels();
+  flash(t('cdr.v65_new_doc_done'));
+  return { width: W, height: H, unit: doc.unit };
+}
+function v65ToCurve() {
+  const items = editableSelection();
+  if (!items.length) { flash(t('cdr.v65_curve_need_selection'), true); return false; }
+  const before = snapshot();
+  for (const sh of items) {
+    if (sh.type === 'rect' || sh.type === 'roundrect' || sh.type === 'ellipse'
+      || sh.type === 'polygon' || sh.type === 'star' || sh.type === 'diamond' || sh.type === 'triangle') {
+      ensureNodes(sh);
+      if (!sh.nodes.length) {
+        const b = boxOf(sh);
+        sh.nodes = [
+          { x: b.x, y: b.y, type: 'cusp' }, { x: b.x + b.w, y: b.y, type: 'cusp' },
+          { x: b.x + b.w, y: b.y + b.h, type: 'cusp' }, { x: b.x, y: b.y + b.h, type: 'cusp' },
+        ];
+      }
+      sh.type = 'path';
+      sh.closed = true;
+      syncPoints(sh);
+    }
+  }
+  commitHistory(before);
+  redraw(); updatePanels();
+  flash(t('cdr.v65_to_curve_done'));
+  return true;
+}
+function v65OutlineToObject() {
+  const items = editableSelection();
+  if (!items.length) { flash(t('cdr.v65_curve_need_selection'), true); return false; }
+  const before = snapshot();
+  const src = items[0];
+  const width = Math.max(1, Number(src.width) || 2);
+  const stroke = src.stroke && src.stroke !== 'none' ? src.stroke : '#0f172a';
+  const b = boxOf(src);
+  const inset = Math.min(width, b.w / 4, b.h / 4);
+  const strips = [
+    { x: b.x, y: b.y, w: b.w, h: inset },
+    { x: b.x, y: b.y + b.h - inset, w: b.w, h: inset },
+    { x: b.x, y: b.y + inset, w: inset, h: Math.max(1, b.h - 2 * inset) },
+    { x: b.x + b.w - inset, y: b.y + inset, w: inset, h: Math.max(1, b.h - 2 * inset) },
+  ];
+  for (const s of strips) {
+    shapes.push({ type: 'rect', ...s, fill: stroke, stroke: 'none', width: 0, opacity: 1, layerId: activeLayer });
+  }
+  commitHistory(before);
+  redraw(); updatePanels();
+  flash(t('cdr.v65_outline_to_curve'));
+  return true;
+}
+function v65Effect(kind) {
+  const items = editableSelection();
+  if (!items.length) { flash(t('cdr.flash_no_selection'), true); return false; }
+  if (kind === 'clear') { if (cdrCtx && cdrCtx.clearEffects) cdrCtx.clearEffects(); return true; }
+  const before = snapshot();
+  for (const sh of items) {
+    if (kind === 'blur' || kind === 'brightness' || kind === 'contrast') {
+      const chain = normalizeFilterChain(sh.filterChain);
+      const node = chain.find((x) => x.kind === kind);
+      if (node) node.params = { ...node.params, amount: kind === 'blur' ? 6 : 1.2 };
+      else chain.push({ kind, enabled: true, params: { amount: kind === 'blur' ? 6 : 1.2 } });
+      sh.filterChain = chain;
+    } else {
+      sh.effectHint = kind;
+    }
+  }
+  commitHistory(before); redraw(); updatePanels();
+  flash(t('cdr.v65_effect_applied'));
+  return true;
+}
+function v65InsertSymbol() {
+  const sh = insertSymbol(SYMBOL_PRESETS[0].id, null);
+  flash(t(sh ? 'cdr.v65_symbol_inserted' : 'cdr.flash_no_selection'), !sh);
+  return sh;
+}
+function v65ZoomWidth() {
+  const scale = Math.max(0.05, Math.min(4, (stage.clientWidth - 48) / Math.max(1, W)));
+  setZoom(scale);
+}
+function v65ZoomAll() {
+  const boxes = shapes.map(boxOf).filter(Boolean);
+  if (!boxes.length) { fitView(); return; }
+  const u = unionBox(boxes);
+  const scale = Math.min((stage.clientWidth - 48) / Math.max(1, u.w), (stage.clientHeight - 48) / Math.max(1, u.h));
+  setZoom(clamp(scale, 0.05, 4));
+}
+function v65Print() {
+  openPrintPreview(true);
+  flash(t('cdr.v65_print_hint'));
 }
 
 /* ------------------------------------------------------------------ bind UI */
@@ -6024,13 +6107,15 @@ function bindInputs() {
     applyPageSetup({
       preset: psPreset && psPreset.value !== 'custom' ? psPreset.value : undefined,
       orientation: psOrient ? psOrient.value : undefined,
+      unit: psUnit ? psUnit.value : undefined,
       width: psW ? Number(psW.value) : undefined,
       height: psH ? Number(psH.value) : undefined,
       background: qs('#v52-ps-bg') ? qs('#v52-ps-bg').value : undefined,
       grid: qs('#v52-ps-grid') ? qs('#v52-ps-grid').checked : undefined,
+      dpi: qs('#v65-ps-dpi') ? Number(qs('#v65-ps-dpi').value) : undefined,
+      colorMode: qs('#v65-ps-colormode') ? qs('#v65-ps-colormode').value : undefined,
       ...CdrPageBg.readPageSetupV2(cdrCtx),
     });
-    closePageSetup();
     flash('页面设置已应用');
   });
   if (psCancel) psCancel.addEventListener('click', closePageSetup);
@@ -6257,14 +6342,14 @@ cdrCtx = {
   textTypography: (sh) => sh ? { ...textTypographyOf(sh), font: sh.font || style.font, size: sh.size || style.fontSize, bold: !!sh.bold, italic: !!sh.italic } : null,
   strokeCapOf, strokeJoinOf, strokeMiterOf, effectiveArrowKind,
   styleSnapshot, applyPaletteColor, fmtUnit, typeKey,
-  toolKeys: TOOL_KEYS, glyph: (name) => TOOL_GLYPHS[name] || '•',
+  toolKeys: TOOL_KEYS, glyph: (name) => CdrToolIcons.icon(name),
   openOutlinePen: () => CdrOutlinePen.openOutlinePen(cdrCtx),
   openCopyProps: () => CdrCopyProps.openCopyProps(cdrCtx),
   toggleGrid: () => { gridOn = !gridOn; qs('#grid-toggle').checked = gridOn; redraw(); },
   toggleSnap: () => { snapOn = !snapOn; qs('#snap-toggle').checked = snapOn; },
   // V6.1 B-line ctx additions (all document state stays in draw.js)
   get docUnit() { return doc.unit; },
-  set docUnit(v) { doc.unit = ['px', 'mm', 'in'].includes(v) ? v : 'px'; },
+  set docUnit(v) { doc.unit = UNIT_TO_PX[v] ? v : 'px'; },
   unitToPx: UNIT_TO_PX, unitFactor, toUnit, fromUnit,
   fontStack, transformAttr, applyTransformField, applyPropertyField,
   get editingTableCell() { return editingTableCell; },
@@ -6322,6 +6407,28 @@ cdrCtx = {
   set editingPowerClipBefore(v) { editingPowerClipBefore = v; },
   get printPreviewState() { return { ...printPreviewState, pages: printPreviewState.pages.slice() }; },
   openPrintPreview, applyPrintPreview, renderPageThumbCanvas,
+  // V6.5 B1–B7 additive ctx accessors (state stays in draw.js; 9 modules are pure).
+  v65Session,
+  get snapCfg() { return { ...snapCfg }; },
+  get nodeModeRef() { return nodeMode; },
+  get customPalette() { return customPalette.slice(); },
+  removePaletteColor,
+  setNodeSmooth, insertNode, reversePath, closePath, deleteNode, setParam,
+  statusCoord: () => ({ x: cursorPt.x, y: cursorPt.y }),
+  v65SyncPropGroups: (c) => CdrPropbar.syncGroups(c),
+  v65OpenNewDoc: () => CdrDialogsV65.openNewDoc(cdrCtx),
+  v65OpenOptions: (tab) => CdrDialogsV65.openOptions(cdrCtx, tab),
+  v65RenamePage: () => CdrDialogsV65.openRenamePage(cdrCtx),
+  v65Shortcuts: CdrShortcutsV65.V65_SHORTCUTS,
+  setAppearance: (theme) => CdrDialogsV65.setAppearance(theme, cdrCtx),
+  v65NewDocument, v65ToCurve, v65OutlineToObject, v65Effect, v65InsertSymbol,
+  v65ZoomWidth, v65ZoomAll, v65Print,
+  switchPage, renamePage, addPage, duplicatePage, removePage, cropTo: (rect) => CdrTools.cropTo(cdrCtx, rect),
+  insertCallout: (kind, opts = {}, c) => CdrCallouts.insertCallout(kind, opts, c || cdrCtx),
+  createPowerClip: (kind, ids) => CdrPowerClip.create(kind, ids || selection.map((s) => s.id), cdrCtx),
+  applyPercentTransform: (copy = false) => CdrXform.applyPercentTransform(cdrCtx, copy),
+  clearEffects: () => { writeFilterChain([]); },
+  setV65PaletteMode: (mode) => CdrPaletteV65.setMode(mode, cdrCtx),
 };
 
 CdrChrome.mount(cdrCtx);
@@ -6340,7 +6447,17 @@ CdrPalette.bindPaletteEvents(cdrCtx);
 CdrXform.mount(cdrCtx);
 CdrObjMgr.mount(cdrCtx);
 CdrPageBg.mount(cdrCtx);
+// V6.5 B1→B7 serial mount (9 pure modules; draw.js remains the single state source).
+CdrMenuSpec.mount(cdrCtx);
+CdrPropbar.mount(cdrCtx);
+CdrRulers.mount(cdrCtx);
+CdrDockerChrome.mount(cdrCtx);
+CdrPaletteV65.mount(cdrCtx);
+CdrStatusBar.mount(cdrCtx);
+CdrDialogsV65.mount(cdrCtx);
+CdrShortcutsV65.mount(cdrCtx);
 buildTools();
+CdrToolIcons.mount(cdrCtx);
 buildFonts();
 buildSwatches();
 buildMenu();
@@ -6666,4 +6783,20 @@ window.__draw = {
     lastAvoidPoints: calloutLastAvoidPoints.map((p) => ({ ...p })),
   }),
   setCalloutAvoidRadius,
+  // V6.5 purely additive debug keys (478+ existing keys untouched)
+  v65MenuSpecs: Object.keys(CdrMenuSpec.MENU_SPECS_V65).map((key) => ({
+    key, items: CdrMenuSpec.MENU_SPECS_V65[key].map((it) => ({
+      key: it.key, shortcut: it.shortcut, sep: !!it.sep, sub: it.sub || null, checked: !!it.checked,
+    })),
+  })),
+  v65Shortcuts: CdrShortcutsV65.V65_SHORTCUTS,
+  v65ToolIcons: Object.keys(CdrToolIcons.TOOL_SVG),
+  v65PropGroup: () => CdrPropbar.syncGroups(cdrCtx),
+  v65DockerChrome: () => CdrDockerChrome.state(cdrCtx),
+  v65Palette: (mode) => ({ mode: mode || v65Session.paletteMode,
+    names: CdrPaletteV65.names(mode || v65Session.paletteMode), count: 32 }),
+  setV65PaletteMode: (mode) => CdrPaletteV65.setMode(mode, cdrCtx),
+  v65Appearance: (theme) => (theme ? CdrDialogsV65.setAppearance(theme, cdrCtx) : v65Session.appearance),
+  v65Status: () => CdrStatusBar.formatStatus(cdrCtx),
+  v65Session: () => ({ ...v65Session, rulerOrigin: { ...v65Session.rulerOrigin } }),
 };

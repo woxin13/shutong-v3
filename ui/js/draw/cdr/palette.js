@@ -85,7 +85,9 @@ export function bindPaletteEvents(ctx) {
     el.title = `${el.dataset.color || ''} · ${ctx.t('cdr.palette_swatch_hint')}`;
   });
   const fillChip = q('#st-fill-chip'), strokeChip = q('#st-stroke-chip');
-  if (fillChip) fillChip.addEventListener('click', () => {
+  if (fillChip) fillChip.addEventListener('click', (e) => {
+    // V6.5 D-65-06: single-click only; double-click opens the uniform fill dialog.
+    if (e.detail !== 1) return;
     applyPaletteColorV2(ctx, ctx.styleRef.fill && ctx.styleRef.fill !== 'none' ? ctx.styleRef.fill : null, 'fill');
   });
   if (strokeChip) {

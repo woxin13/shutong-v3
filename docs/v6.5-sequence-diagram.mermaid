@@ -1,0 +1,55 @@
+sequenceDiagram
+  autonumber
+  actor U as 用户
+  participant D as draw.js (唯一状态源)
+  participant M as menu_spec.js
+  participant P as propbar.js
+  participant I as tool_icons.js
+  participant R as rulers.js
+  participant K as docker_chrome.js
+  participant L as palette_v65.js
+  participant S as statusbar.js
+  participant G as dialogs_v65.js
+  participant X as shortcuts_v65.js
+
+  U->>D: 点击菜单 / 按快捷键
+  alt 菜单打开
+    D->>M: MENU_SPECS_V65[menuKey]
+    M-->>D: 条目列表(shortcut/sep/sub/checked)
+    D-->>U: 渲染 .v41-menu-popover + .cdr-mi-*
+    U->>D: 点击 .v41-mi
+    D->>M: it.run() → cdrCtx 动作
+  else 快捷键分发
+    U->>X: keydown(e) (非输入态)
+    X->>D: V65_SHORTCUTS 命中动作 / 空格临时挑选
+  end
+  D->>D: snapshot → mutate → commitHistory(一次) → redraw/updatePanels
+
+  U->>I: 点击/长按 16 槽工具
+  I->>D: ctx.glyph(name) → TOOL_SVG 内联 SVG string
+  I->>D: setTool(name) / data-tool-variant 真实动作
+  D->>P: syncPropertyBarState → syncGroups(ctx)
+  P-->>U: 唯一可见 .v65-prop-group[data-toolgroup]
+  U->>P: [data-act] 改参数
+  P->>D: snapshot → 写 shape/styleRef → commitHistory → Path2D/<path> 同源
+
+  U->>R: 拖标尺/原点/切 5 单位
+  R->>D: drawTicks(unit,zoom,origin) / setGuide()
+  D-->>U: 刻度/坐标/裁切角标刷新(原点视图态)
+
+  U->>K: 图钉/关闭/应用/应用到再制/重置
+  K->>D: v65Session.dockerPinned / applyPercentTransform
+  D-->>U: 自动隐藏或新对象(一步撤销)
+
+  U->>L: 左键填色/右键轮廓/5 模式切换
+  L->>D: applyPaletteColor(hex,target) / setV65PaletteMode
+  D-->>U: 32 .v41-swatch + #st-fill-chip/#st-stroke-chip 同步
+
+  U->>S: 双击 #st-fill-chip / #st-stroke-chip
+  S->>G: openFillDialog('uniform') / openOutlinePen()
+  G->>D: 参数写真实对象 → commitHistory(一次)
+  S-->>U: .v65-st-color CMYK/RGB + #st-metrics 单源
+
+  U->>G: 页面设置 / Ctrl+J 选项→外观
+  G->>D: applyPageSetup(patch) / v65Session.appearance='white'
+  D-->>U: 真实页面几何 / body.cdr[data-cdr-appearance]

@@ -80,6 +80,18 @@ export function dialogState() {
 }
 
 function currentSpec() {
+  if (state.tab === 'gradient') {
+    const gType = q('#v65-fill-grad-type');
+    const from = parseHex(q('#v65-fill-grad-from')?.value || '') || '#ffffff';
+    const to = parseHex(q('#v65-fill-grad-to')?.value || '') || '#4a90d9';
+    return {
+      mode: 'gradient', valid: true,
+      gradient: {
+        type: ['linear', 'radial', 'conical', 'square'].includes(gType ? gType.value : '') ? gType.value : 'linear',
+        from, to, angle: num(q('#v65-fill-grad-angle')?.value, 0),
+      },
+    };
+  }
   if (state.tab === 'pattern') {
     const kindEl = q('#v63-fill-pat-kind');
     const colorEl = q('#v63-fill-pat-color');
@@ -105,6 +117,7 @@ function currentSpec() {
 
 function paintPreview() {
   const preview = q('#v63-fill-preview');
+  const gradPreview = q('#v65-fill-grad-preview');
   const canvas = q('#v63-fill-preview-canvas');
   const errEl = q('#v63-fill-error');
   const applyBtn = q('#v63-fill-apply');
@@ -132,6 +145,22 @@ function paintPreview() {
       hint.textContent = `${activeCtx.t('cdr.fill_cmyk_hint')} C ${Math.round(cmyk[0])}% · M ${Math.round(cmyk[1])}% · Y ${Math.round(cmyk[2])}% · K ${Math.round(cmyk[3])}%`;
     }
     state.preview = { mode: 'uniform', color: hex || '#fef3c7', pattern: null, valid: !!hex };
+  } else if (spec.mode === 'gradient') {
+    if (applyBtn) applyBtn.disabled = false;
+    if (errEl) errEl.hidden = true;
+    const gradBg = `linear-gradient(${spec.gradient.angle}deg, ${spec.gradient.from}, ${spec.gradient.to})`;
+    if (preview) preview.style.background = gradBg;
+    if (gradPreview) gradPreview.style.background = gradBg;
+    if (canvas) {
+      const c = canvas.getContext('2d');
+      const gr = c.createLinearGradient(0, 0, canvas.width, 0);
+      gr.addColorStop(0, spec.gradient.from);
+      gr.addColorStop(1, spec.gradient.to);
+      c.clearRect(0, 0, canvas.width, canvas.height);
+      c.fillStyle = gr;
+      c.fillRect(0, 0, canvas.width, canvas.height);
+    }
+    state.preview = { mode: 'gradient', gradient: JSON.parse(JSON.stringify(spec.gradient)), pattern: null, valid: true };
   } else {
     if (applyBtn) applyBtn.disabled = false;
     if (errEl) errEl.hidden = true;
@@ -201,7 +230,7 @@ function syncPatternInputs(p) {
 }
 
 function selectTab(tab, ctx = activeCtx) {
-  const next = tab === 'pattern' ? 'pattern' : 'uniform';
+  const next = ['pattern', 'gradient'].includes(tab) ? tab : 'uniform';
   state.tab = next;
   document.querySelectorAll('[data-fill-tab]').forEach((b) => b.classList.toggle('is-on', b.dataset.fillTab === next));
   document.querySelectorAll('[data-fill-panel]').forEach((p) => { p.hidden = p.dataset.fillPanel !== next; });
@@ -246,7 +275,21 @@ export function applyFill(spec, ctx = activeCtx) {
   if (!items.length) { ctx.flash && ctx.flash(ctx.t('cdr.objstyle_none'), true); return false; }
   let applied = false;
   const before = ctx.snapshot();
-  if (spec.mode === 'pattern' || spec.pattern) {
+  if (spec.mode === 'gradient' && spec.gradient) {
+    const g = JSON.parse(JSON.stringify(spec.gradient));
+    for (const sh of items) {
+      sh.gradient = g;
+      sh.fill = g.from;
+      delete sh.pattern;
+    }
+    if (ctx.styleRef) {
+      ctx.styleRef.gradient = g;
+      ctx.styleRef.fill = g.from;
+      ctx.styleRef.fillOn = true;
+      ctx.styleRef.patternOn = false;
+    }
+    applied = true;
+  } else if (spec.mode === 'pattern' || spec.pattern) {
     const norm = ctx.normalizePattern ? ctx.normalizePattern(spec.pattern || spec) : (spec.pattern || spec);
     for (const sh of items) {
       delete sh.colorStyleRef;
@@ -350,7 +393,8 @@ export function mount(ctx) {
     });
   }
   for (const sel of ['#v63-fill-pat-kind', '#v63-fill-pat-color', '#v63-fill-pat-bg',
-    '#v63-fill-pat-bg-on', '#v63-fill-pat-angle', '#v63-fill-pat-spacing', '#v63-fill-pat-scale']) {
+    '#v63-fill-pat-bg-on', '#v63-fill-pat-angle', '#v63-fill-pat-spacing', '#v63-fill-pat-scale',
+    '#v65-fill-grad-type', '#v65-fill-grad-from', '#v65-fill-grad-to', '#v65-fill-grad-angle']) {
     onInput(sel, paintPreview);
   }
   ctx.qs('#v63-fill-apply')?.addEventListener('click', () => commitFromDialog(ctx));

@@ -207,8 +207,9 @@ export function buildToolbox(ctx) {
     const primaryBtn = ctx.h('button', {
       class: `v41-tool-btn tool-btn ${ctx.tool === slot.primary ? 'is-on' : ''}`,
       type: 'button', dataset: { tool: slot.primary }, title: ctx.t(slot.labelKey),
+      html: ctx.glyph(slot.primary),
       onclick: () => { cancelHold(); if (fly) fly.hidden = true; ctx.setTool(slot.primary); },
-    }, ctx.glyph(slot.primary));
+    });
     primaryBtn.addEventListener('pointerdown', () => {
       if (slot.fly && slot.fly.length > 1) holdTimer = setTimeout(showFly, 250);
     });
@@ -222,8 +223,9 @@ export function buildToolbox(ctx) {
         fly.appendChild(ctx.h('button', {
           class: `v41-tool-btn tool-btn ${ctx.tool === name ? 'is-on' : ''}`,
           type: 'button', dataset: { tool: name }, title: ctx.t(ctx.toolKeys[name]),
+          html: ctx.glyph(name),
           onclick: () => { fly.hidden = true; ctx.setTool(name); },
-        }, ctx.glyph(name)));
+        }));
       }
       wrap.appendChild(ctx.h('button', {
         class: 'cdr-fly-toggle', type: 'button', title: ctx.t('cdr.tool_flyout'),
@@ -251,7 +253,10 @@ export function syncPropertyBarState(ctx) {
   else if (sel.length > 1) state = 'multi';
   document.querySelectorAll('.cdr-props').forEach((p) => { p.hidden = p.dataset.state !== state; });
   const size = ctx.qs('#cdr-prop-pagesize');
-  if (size) size.textContent = `${Math.round(ctx.dimensions.W)} × ${Math.round(ctx.dimensions.H)} ${ctx.dimensions.unit}`;
+  if (size) {
+    const fmt = ctx.fmtUnit || ((v) => String(Math.round(v)));
+    size.textContent = `${fmt(ctx.dimensions.W)} × ${fmt(ctx.dimensions.H)} ${ctx.dimensions.unit}`;
+  }
   const zsel = ctx.qs('#cdr-prop-zoom');
   if (zsel && document.activeElement !== zsel) zsel.value = String(Math.round(ctx.zoom * 100) / 100);
   const multi = ctx.qs('#cdr-multi-count');
@@ -272,6 +277,7 @@ export function syncPropertyBarState(ctx) {
   const bold = ctx.qs('#cdr-tp-bold'), italic = ctx.qs('#cdr-tp-italic');
   if (bold) bold.classList.toggle('is-on', !!(ty ? ty.bold : ctx.styleRef.bold));
   if (italic) italic.classList.toggle('is-on', !!(ty ? ty.italic : ctx.styleRef.italic));
+  if (ctx.v65SyncPropGroups) ctx.v65SyncPropGroups(ctx);
 }
 
 /** Generic anchored popover for zoom levels, copy-properties fields, etc. */
@@ -386,14 +392,21 @@ export function mount(ctx) {
   const stZoom = q('#st-zoom');
   if (stZoom) stZoom.addEventListener('click', (e) => {
     e.stopPropagation();
-    const levels = [[0.5, 'cdr.zoom_50'], [0.75, 'cdr.zoom_75'], [1, 'cdr.zoom_100'],
-      [1.5, 'cdr.zoom_150'], [2, 'cdr.zoom_200'], ['fit', 'cdr.zoom_fit']];
+    const levels = [['fit', 'cdr.zoom_fit'], ['fitwidth', 'cdr.v65_zoom_fitwidth'],
+      ['fitall', 'cdr.v65_zoom_fitall'], [1, 'cdr.zoom_100'], [2, 'cdr.zoom_200'],
+      [1.5, 'cdr.zoom_150'], [0.75, 'cdr.zoom_75'], [0.5, 'cdr.zoom_50']];
     showPopover(stZoom, (pop) => {
       pop.appendChild(ctx.h('div', { class: 'cdr-pop-title' }, ctx.t('cdr.status_zoom')));
       for (const [v, key] of levels) {
         pop.appendChild(ctx.h('button', {
-          class: `cdr-pop-row ${(v === 'fit' ? false : Math.abs(ctx.zoom - v) < 0.01) ? 'is-checked' : ''}`,
-          type: 'button', onclick: () => { hidePopover(); v === 'fit' ? ctx.fitView() : ctx.setZoom(v); },
+          class: `cdr-pop-row ${(typeof v !== 'number' || Math.abs(ctx.zoom - v) >= 0.01) ? '' : 'is-checked'}`,
+          type: 'button', onclick: () => {
+            hidePopover();
+            if (v === 'fit') ctx.fitView();
+            else if (v === 'fitwidth') ctx.v65ZoomWidth();
+            else if (v === 'fitall') ctx.v65ZoomAll();
+            else ctx.setZoom(v);
+          },
         }, ctx.t(key)));
       }
     });

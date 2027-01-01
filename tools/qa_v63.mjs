@@ -1084,7 +1084,7 @@ try {
     const e3 = await dlgInfo();
     check('U306 D2 property bar / palette right-click / object menu open 2-tab dialog',
       e1.open && e2.open && e3.open
-      && [e1, e2, e3].every((x) => x.tabs.join(',') === 'uniform,pattern' && x.radius <= 3 && x.blur === 'none'),
+      && [e1, e2, e3].every((x) => x.tabs.join(',') === 'uniform,pattern,gradient' && x.radius <= 3 && x.blur === 'none'),
       { e1, e2, e3 });
 
     // U307: uniform color swatch + HEX/RGB/HSL live preview + CMYK + invalid HEX

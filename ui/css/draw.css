@@ -509,3 +509,21 @@ body.cdr .cdr-callout-btn:hover { background: var(--cdr-btn-hover); border-color
   #draw-print-output .v64-print-page-img { transform: none !important; }
   body { background: #ffffff !important; }
 }
+
+/* ================= V6.5 CorelDRAW crop marks & multi-page tab strip ================= */
+.v65-crop-mark {
+  position: absolute; width: 8px; height: 8px; pointer-events: none; z-index: 2;
+  border-color: var(--cdr-crop-mark, #1F1F1F); opacity: .85;
+}
+.v65-crop-mark--tl { top: -3px; left: -3px; border-top: 1px solid; border-left: 1px solid; }
+.v65-crop-mark--tr { top: -3px; right: -3px; border-top: 1px solid; border-right: 1px solid; }
+.v65-crop-mark--bl { bottom: -3px; left: -3px; border-bottom: 1px solid; border-left: 1px solid; }
+.v65-crop-mark--br { bottom: -3px; right: -3px; border-bottom: 1px solid; border-right: 1px solid; }
+.v65-page-tabs { display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0; }
+.v65-page-tab {
+  height: 20px; max-width: 96px; padding: 0 6px; border: 1px solid var(--cdr-line, #555555);
+  border-radius: 2px; background: var(--cdr-btn, #4A4A4A); color: var(--cdr-text-dim, #B0B0B0);
+  font: 10px var(--font-ui); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.v65-page-tab.is-on { border-color: var(--cdr-accent, #4A90D9); background: var(--cdr-accent-2, #2B6CB0); color: #FFFFFF; }
+

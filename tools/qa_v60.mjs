@@ -551,7 +551,7 @@ try {
 
     const menus = await d.ev(`(()=>{const D=window.__draw;const nodes=[...document.querySelectorAll('#draw-menubar [data-menu]')];
       const keys=nodes.map(n=>n.dataset.menu);const texts=nodes.map(n=>n.querySelector('.v41-menu-btn')?.textContent.trim());
-      const want=['文件','编辑','视图','布局','对象','效果','位图','文本','表格','工具','窗口','帮助'];
+      const want=['文件','编辑','查看','布局','对象','效果','位图','文本','表格','工具','窗口','帮助'];
       const old9=['file','edit','view','object','bitmap','text','tools','window','help'];
       const details=keys.map(k=>{const n=nodes.find(x=>x.dataset.menu===k);const b=n.querySelector('.v41-menu-btn');b.click();
         const pop=n.querySelector('.v41-menu-popover');const items=pop?pop.querySelectorAll('.v41-mi').length:0;

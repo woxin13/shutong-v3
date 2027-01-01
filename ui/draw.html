@@ -43,6 +43,21 @@
     </nav>
     <div class="draw-propertybar cdr-propbar" aria-label="object properties">
       <div class="cdr-props" data-state="pick">
+        <div class="v65-prop-group" data-toolgroup="pick-empty">
+          <span class="draw-prop-label" data-i18n="cdr.v65_pb_pageunit"></span>
+          <select id="v65-pb-page-unit" class="draw-sel" data-act="v65-pb-page-unit" title="页面单位">
+            <option value="px">px</option><option value="mm">mm</option><option value="cm">cm</option>
+            <option value="in">in</option><option value="pt">pt</option>
+          </select>
+          <button class="dbtn dbtn--sm" type="button" data-act="v65-pb-fitpage" data-i18n="cdr.v65_pb_fitpage"></button>
+          <button class="dbtn dbtn--sm" type="button" data-act="v65-pb-snap" data-i18n="cdr.v65_pb_snap"></button>
+        </div>
+        <div class="v65-prop-group" data-toolgroup="zoom" hidden>
+          <button class="dbtn dbtn--sm" type="button" data-act="v65-zoom-fitpage" data-i18n="cdr.v65_zoom_fitpage"></button>
+          <button class="dbtn dbtn--sm" type="button" data-act="v65-zoom-fitwidth" data-i18n="cdr.v65_zoom_fitwidth"></button>
+          <button class="dbtn dbtn--sm" type="button" data-act="v65-zoom-fitall" data-i18n="cdr.v65_zoom_fitall"></button>
+          <input id="v65-zoom-pct" class="draw-num" type="number" min="10" max="800" step="5" value="100" data-act="v65-zoom-pct" title="%">
+        </div>
         <span class="draw-prop-label" data-i18n="cdr.prop_page"></span>
         <span class="cdr-prop-readonly mono" id="cdr-prop-pagesize">1600 × 1000 px</span>
         <span class="cdr-prop-sep"></span>
@@ -60,6 +75,74 @@
         <button class="dbtn dbtn--sm" id="v54-snap-btn" type="button" data-i18n="cdr.mi_snap_settings" data-i18n-title="cdr.mi_snap_settings"></button>
       </div>
       <div class="cdr-props" data-state="single" hidden>
+        <div class="v65-prop-group" data-toolgroup="object">
+          <span class="draw-prop-label" data-i18n="cdr.v65_pb_opacity"></span>
+          <input id="v65-obj-opacity" class="draw-num" type="number" min="0" max="100" step="1" value="100" data-act="v65-obj-opacity">
+          <button class="dbtn dbtn--sm" type="button" data-act="v65-obj-outline" data-i18n="cdr.v65_pb_outline"></button>
+          <button class="dbtn dbtn--sm" type="button" data-act="v65-obj-fill" data-i18n="cdr.v65_pb_fill"></button>
+          <button class="dbtn dbtn--sm" type="button" data-act="v65-obj-copyprops" data-i18n="cdr.v65_pb_copyprops"></button>
+          <button class="dbtn dbtn--sm" type="button" data-act="v65-obj-align" data-i18n="cdr.v65_pb_align"></button>
+          <button class="dbtn dbtn--sm" type="button" data-act="v65-obj-transform" data-i18n="cdr.v65_pb_transform"></button>
+        </div>
+        <div class="v65-prop-group" data-toolgroup="node" hidden>
+          <button class="dbtn dbtn--sm" type="button" data-act="v65-node-cusp" data-i18n="cdr.v65_node_cusp"></button>
+          <button class="dbtn dbtn--sm" type="button" data-act="v65-node-smooth" data-i18n="cdr.v65_node_smooth"></button>
+          <button class="dbtn dbtn--sm" type="button" data-act="v65-node-symmetric" data-i18n="cdr.v65_node_symmetric"></button>
+          <button class="dbtn dbtn--sm" type="button" data-act="v65-node-insert" data-i18n="cdr.v65_node_insert"></button>
+          <button class="dbtn dbtn--sm" type="button" data-act="v65-node-delete" data-i18n="cdr.v65_node_delete"></button>
+          <button class="dbtn dbtn--sm" type="button" data-act="v65-node-close" data-i18n="cdr.v65_node_close"></button>
+          <button class="dbtn dbtn--sm" type="button" data-act="v65-node-reverse" data-i18n="cdr.v65_node_reverse"></button>
+        </div>
+        <div class="v65-prop-group" data-toolgroup="rect" hidden>
+          <select id="v65-rect-corner" class="draw-sel" data-act="v65-rect-corner" title="Corner type">
+            <option value="round" data-i18n="cdr.v65_rect_round"></option>
+            <option value="scallop" data-i18n="cdr.v65_rect_scallop"></option>
+            <option value="bevel" data-i18n="cdr.v65_rect_bevel"></option>
+          </select>
+          <span class="draw-prop-label" data-i18n="cdr.v65_rect_radius"></span>
+          <input id="v65-rect-radius" class="draw-num" type="number" min="0" max="400" step="1" value="28" data-act="v65-rect-radius">
+        </div>
+        <div class="v65-prop-group" data-toolgroup="ellipse" hidden>
+          <select id="v65-ellipse-kind" class="draw-sel" data-act="v65-ellipse-kind" title="Ellipse type">
+            <option value="full" data-i18n="cdr.v65_ellipse_full"></option>
+            <option value="pie" data-i18n="cdr.v65_ellipse_pie"></option>
+            <option value="arc" data-i18n="cdr.v65_ellipse_arc"></option>
+          </select>
+          <span class="draw-prop-label" data-i18n="cdr.v65_ellipse_start"></span>
+          <input id="v65-ellipse-start" class="draw-num" type="number" min="0" max="360" step="5" value="0" data-act="v65-ellipse-start">
+          <span class="draw-prop-label" data-i18n="cdr.v65_ellipse_end"></span>
+          <input id="v65-ellipse-end" class="draw-num" type="number" min="0" max="360" step="5" value="90" data-act="v65-ellipse-end">
+        </div>
+        <div class="v65-prop-group" data-toolgroup="polygon" hidden>
+          <span class="draw-prop-label" data-i18n="cdr.v65_poly_n"></span>
+          <input id="v65-poly-n" class="draw-num" type="number" min="3" max="24" step="1" value="6" data-act="v65-poly-n">
+          <span class="draw-prop-label" data-i18n="cdr.v65_star_inner"></span>
+          <input id="v65-star-inner" class="draw-num" type="number" min="0.1" max="0.95" step="0.05" value="0.45" data-act="v65-star-inner">
+          <span class="draw-prop-label" data-i18n="cdr.v65_star_sharpness"></span>
+          <input id="v65-star-sharpness" class="draw-num" type="number" min="0.1" max="0.95" step="0.05" value="0.45" data-act="v65-star-sharpness">
+        </div>
+        <div class="v65-prop-group" data-toolgroup="freehand" hidden>
+          <button class="dbtn dbtn--sm" type="button" data-act="v65-fh-smooth" data-i18n="cdr.v65_fh_smooth"></button>
+          <button class="dbtn dbtn--sm" type="button" data-act="v65-fh-autoclose" data-i18n="cdr.v65_fh_autoclose"></button>
+          <span class="draw-prop-label" data-i18n="cdr.v65_fh_width"></span>
+          <input id="v65-fh-width" class="draw-num" type="number" min="0.25" max="100" step="0.25" value="3" data-act="v65-fh-width">
+          <button class="dbtn dbtn--sm" type="button" data-act="v65-crop-apply" data-i18n="cdr.v65_crop_apply"></button>
+          <button class="dbtn dbtn--sm" type="button" data-act="v65-pick-color" data-i18n="cdr.v65_pick_color"></button>
+          <button class="dbtn dbtn--sm" type="button" data-act="v65-paint-style" data-i18n="cdr.v65_paint_style"></button>
+          <button class="dbtn dbtn--sm" type="button" data-act="v65-fill-kind" data-i18n="cdr.v65_fill_kind"></button>
+          <span class="draw-prop-label" data-i18n="cdr.v65_trans_opacity"></span>
+          <input id="v65-trans-opacity" class="draw-num" type="number" min="0" max="100" step="1" value="100" data-act="v65-trans-opacity">
+        </div>
+        <div class="v65-prop-group" data-toolgroup="table" hidden>
+          <button class="dbtn dbtn--sm" type="button" data-act="v65-tbl-row-add" data-i18n="cdr.v65_tbl_row_add"></button>
+          <button class="dbtn dbtn--sm" type="button" data-act="v65-tbl-row-del" data-i18n="cdr.v65_tbl_row_del"></button>
+          <button class="dbtn dbtn--sm" type="button" data-act="v65-tbl-col-add" data-i18n="cdr.v65_tbl_col_add"></button>
+          <button class="dbtn dbtn--sm" type="button" data-act="v65-tbl-col-del" data-i18n="cdr.v65_tbl_col_del"></button>
+          <button class="dbtn dbtn--sm" type="button" data-act="v65-tbl-cell-fill" data-i18n="cdr.v65_tbl_cell_fill"></button>
+          <button class="dbtn dbtn--sm" type="button" data-act="v65-tbl-cell-border" data-i18n="cdr.v65_tbl_cell_border"></button>
+          <button class="dbtn dbtn--sm" type="button" data-act="v65-tbl-merge" data-i18n="cdr.v65_tbl_merge"></button>
+          <button class="dbtn dbtn--sm" type="button" data-act="v65-tbl-split" data-i18n="cdr.v65_tbl_split"></button>
+        </div>
         <span class="draw-prop-label" data-i18n="cdr.prop_object"></span><span id="draw-prop-type">—</span>
         <span class="draw-prop-label">X</span><input id="draw-prop-x" class="draw-prop-input" type="number" step="1" value="0">
         <span class="draw-prop-label">Y</span><input id="draw-prop-y" class="draw-prop-input" type="number" step="1" value="0">
@@ -76,6 +159,11 @@
         <button class="dbtn dbtn--sm" id="cdr-prop-transform" type="button" data-i18n="cdr.docker_transform"></button>
       </div>
       <div class="cdr-props" data-state="multi" hidden>
+        <div class="v65-prop-group" data-toolgroup="multi">
+          <button class="dbtn dbtn--sm" type="button" data-act="v65-multi-distribute" data-i18n="cdr.v65_multi_distribute"></button>
+          <button class="dbtn dbtn--sm" type="button" data-act="v65-multi-align" data-i18n="cdr.v65_pb_align"></button>
+          <button class="dbtn dbtn--sm" type="button" data-act="v65-multi-transform" data-i18n="cdr.v65_pb_transform"></button>
+        </div>
         <span class="draw-prop-label" data-i18n="draw.status_count"></span><span id="cdr-multi-count">0</span>
         <span class="cdr-prop-sep"></span>
         <button class="dbtn dbtn--sm align-btn" type="button" data-align="left" data-i18n="draw.align_left"></button>
@@ -92,6 +180,15 @@
         <button class="dbtn dbtn--sm" id="cdr-multi-copyprops" type="button" data-i18n="cdr.prop_copyprops"></button>
       </div>
       <div class="cdr-props" data-state="text" hidden>
+        <div class="v65-prop-group" data-toolgroup="text">
+          <button class="dbtn dbtn--sm" type="button" data-act="v65-tp-underline" data-i18n="cdr.v65_tp_underline"></button>
+          <button class="dbtn dbtn--sm" type="button" data-act="v65-tp-vertical" data-i18n="cdr.v65_tp_vertical"></button>
+          <button class="dbtn dbtn--sm" type="button" data-act="v65-tp-fitpath" data-i18n="cdr.v65_tp_fitpath"></button>
+          <span class="draw-prop-label" data-i18n="cdr.v65_tp_letter_spacing"></span>
+          <input id="v65-tp-letter-spacing" class="draw-num" type="number" min="-10" max="80" step="0.5" value="0" data-act="v65-tp-letter-spacing">
+          <span class="draw-prop-label" data-i18n="cdr.v65_tp_line_height"></span>
+          <input id="v65-tp-line-height" class="draw-num" type="number" min="0.6" max="4" step="0.1" value="1.3" data-act="v65-tp-line-height">
+        </div>
         <select id="cdr-tp-font" class="draw-sel" title="字体"></select>
         <input id="cdr-tp-size" class="draw-num" type="number" min="8" max="160" step="1" value="26" title="字号">
         <button class="dbtn dbtn--sm" id="cdr-tp-bold" type="button" data-i18n="cdr.prop_bold"></button>
@@ -119,6 +216,7 @@
           <span class="v41-color-box v41-color-box--fg" id="v41-fg-chip"></span>
           <span class="v41-color-box v41-color-box--bg" id="v41-bg-chip"></span>
           <button class="cdr-nocolor-badge" id="cdr-tool-nocolor" type="button" data-i18n-title="cdr.palette_nocolor"></button>
+          <button class="v65-tool-swap" type="button" data-act="v65-tool-swap" data-i18n-title="cdr.v65_tool_swap"></button>
         </div>
       </aside>
       <section class="draw-canvas-wrap">
@@ -127,6 +225,10 @@
           <div class="draw-ruler-v v41-ruler" id="ruler-v"><canvas id="ruler-v-canvas"></canvas></div>
           <main class="draw-stage" id="draw-stage">
             <div class="draw-paper" id="draw-paper">
+              <span class="v65-crop-mark v65-crop-mark--tl" aria-hidden="true"></span>
+              <span class="v65-crop-mark v65-crop-mark--tr" aria-hidden="true"></span>
+              <span class="v65-crop-mark v65-crop-mark--bl" aria-hidden="true"></span>
+              <span class="v65-crop-mark v65-crop-mark--br" aria-hidden="true"></span>
               <canvas id="draw-canvas" width="3200" height="2000"></canvas>
               <textarea id="draw-text-editor" class="draw-text-editor" hidden spellcheck="false"></textarea>
             </div>
@@ -373,7 +475,7 @@
             <span class="draw-label">px</span>
           </div>
           <div class="draw-hint small dim" data-i18n="cdr.callout_avoid_hint"></div>
-          <div class="draw-hint small dim">按住 Alt 拖动可临时绕过吸附；总开关见「视图 → 吸附与智能对齐」。</div>
+          <div class="draw-hint small dim">按住 Alt 拖动可临时绕过吸附；总开关见「查看 → 吸附与智能对齐」。</div>
         </div>
         <div class="draw-group" id="grp-export" data-docker="properties">
           <div class="draw-label" data-i18n="draw.export_settings"></div>
@@ -517,7 +619,7 @@
             <label class="draw-check"><input type="checkbox" id="v53-pattern-bg-on"><span>底色</span></label>
             <input type="color" id="v53-pattern-bg" value="#ffffff" class="draw-color">
           </div>
-          <div class="draw-label">高级描边</div>
+          <div class="draw-label">高级轮廓</div>
           <div class="draw-row">
             <span class="draw-label">端点</span>
             <select id="v53-linecap" class="draw-sel">
@@ -605,7 +707,7 @@
             <span class="draw-label" data-i18n="draw.effect_fill_mode"></span>
             <select id="effect-fill-mode" class="draw-sel draw-effect-sel">
               <option value="solid" data-i18n="draw.effect_solid">纯色</option>
-              <option value="gradient" data-i18n="draw.effect_gradient">线性渐变</option>
+              <option value="gradient" data-i18n="cdr.v65_linear_gradient"></option>
             </select>
           </div>
           <div class="draw-effect-block" id="effect-gradient-block">
@@ -965,10 +1067,10 @@
         <button class="cdr-pal-scroll" type="button" data-act="pal-up" data-i18n-title="cdr.palette_scroll_up">▲</button>
         <div class="v41-swatches" id="v41-swatches"></div>
         <button class="cdr-pal-scroll" type="button" data-act="pal-down" data-i18n-title="cdr.palette_scroll_down">▼</button>
-        <button class="v41-swatch-btn" id="v41-no-fill" type="button" title="No fill" data-i18n="draw.palette_no_fill"></button>
-        <button class="v41-swatch-btn" id="v41-no-stroke" type="button" title="No outline" data-i18n="draw.palette_no_stroke"></button>
-        <button class="v41-swatch-btn v54-pal-add" id="v54-palette-add" type="button" title="将当前填充/描边颜色加入自定义色板">＋</button>
-        <input type="color" class="v54-pal-pick" id="v54-palette-pick" value="#2563eb" title="选择颜色并加入自定义色板" aria-label="自定义色板颜色">
+        <button class="v41-swatch-btn" id="v41-no-fill" type="button" data-i18n-title="cdr.v65_pal_nofill" data-i18n="draw.palette_no_fill"></button>
+        <button class="v41-swatch-btn" id="v41-no-stroke" type="button" data-i18n-title="cdr.v65_pal_nostroke" data-i18n="draw.palette_no_stroke"></button>
+        <button class="v41-swatch-btn v54-pal-add" id="v54-palette-add" type="button" data-i18n-title="cdr.v65_pal_add_hint">＋</button>
+        <input type="color" class="v54-pal-pick" id="v54-palette-pick" value="#2563eb" data-i18n-title="cdr.v65_pal_pick_hint" aria-label="自定义色板颜色">
         <span class="v41-palette-fg-bg">
           <span class="v41-color-box v41-color-box--fg" id="v41-pal-fg-chip" title="Foreground"></span>
           <span class="v41-color-box v41-color-box--bg" id="v41-pal-bg-chip" title="Background"></span>
@@ -984,6 +1086,7 @@
       <span id="st-count"></span>
       <span id="st-sel"></span>
       <span id="st-metrics"></span>
+      <span class="v65-st-color"></span>
       <span class="grow"></span>
       <span id="st-coord" class="mono"></span>
       <button id="st-zoom" class="mono" type="button" data-i18n-title="cdr.status_zoom"></button>
@@ -1047,6 +1150,7 @@
     <div class="v63-fill-tabs">
       <button class="v63-fill-tab is-on" type="button" data-fill-tab="uniform" data-i18n="cdr.fill_tab_uniform"></button>
       <button class="v63-fill-tab" type="button" data-fill-tab="pattern" data-i18n="cdr.fill_tab_pattern"></button>
+      <button class="v63-fill-tab" type="button" data-fill-tab="gradient" data-i18n="cdr.v65_fill_tab_gradient"></button>
     </div>
     <div class="v63-fill-body" data-fill-panel="uniform">
       <div class="v63-fill-preview" id="v63-fill-preview"><canvas id="v63-fill-preview-canvas" width="240" height="72"></canvas></div>
@@ -1078,6 +1182,23 @@
         <input id="v63-fill-pat-spacing" class="draw-num" type="number" min="3" max="80" value="10"></div>
       <div class="v63-fill-row"><span class="draw-label" data-i18n="cdr.fill_pat_scale"></span>
         <input id="v63-fill-pat-scale" class="draw-num" type="number" min="0.25" max="4" step="0.05" value="1"></div>
+    </div>
+    <div class="v63-fill-body" data-fill-panel="gradient" hidden>
+      <div class="v63-fill-preview" id="v65-fill-grad-preview"></div>
+      <div class="v63-fill-row"><span class="draw-label" data-i18n="cdr.v65_grad_type"></span>
+        <select id="v65-fill-grad-type" class="draw-sel">
+          <option value="linear" data-i18n="cdr.v65_grad_linear"></option>
+          <option value="radial" data-i18n="cdr.v65_grad_radial"></option>
+          <option value="conical" data-i18n="cdr.v65_grad_conical"></option>
+          <option value="square" data-i18n="cdr.v65_grad_square"></option>
+        </select>
+      </div>
+      <div class="v63-fill-row"><span class="draw-label" data-i18n="cdr.v65_grad_from"></span>
+        <input id="v65-fill-grad-from" class="draw-color" type="color" value="#ffffff">
+        <span class="draw-label" data-i18n="cdr.v65_grad_to"></span>
+        <input id="v65-fill-grad-to" class="draw-color" type="color" value="#4a90d9"></div>
+      <div class="v63-fill-row"><span class="draw-label" data-i18n="cdr.v65_grad_angle"></span>
+        <input id="v65-fill-grad-angle" class="draw-num" type="number" min="0" max="360" step="1" value="0"></div>
     </div>
     <div class="v63-fill-foot">
       <button class="dbtn dbtn--sm" id="v63-fill-cancel" type="button" data-i18n="cdr.cancel"></button>
